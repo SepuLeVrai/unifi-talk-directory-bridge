@@ -5,6 +5,7 @@ from contextlib import closing
 from datetime import datetime
 from html import escape
 import hmac
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import socket
 import ssl
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -161,6 +163,65 @@ document.querySelectorAll('[data-reveal]').forEach(button => {
         if (input.type === 'text') input.select();
     });
 });
+const revealForm = document.getElementById('reveal-secret');
+if (revealForm) {
+    const panel = document.getElementById('revealed-panel');
+    const value = document.getElementById('revealed-value');
+    const current = document.getElementById('reveal-current');
+    const status = document.getElementById('reveal-status');
+    const submit = document.getElementById('reveal-submit');
+    let timer, generation = 0;
+    function hide(message = '') {
+        generation++;
+        clearTimeout(timer);
+        value.value = '';
+        panel.hidden = true;
+        status.textContent = message;
+        submit.disabled = false;
+    }
+    submit.disabled = false;
+    document.getElementById('reveal-hide').addEventListener('click', () => hide());
+    document.getElementById('reveal-service').addEventListener('change', () => { current.value = ''; hide(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { current.value = ''; hide(); }
+    });
+    window.addEventListener('pagehide', () => { current.value = ''; hide(); });
+    revealForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        hide();
+        const id = generation;
+        const data = new URLSearchParams(new FormData(revealForm));
+        current.value = '';
+        submit.disabled = true;
+        status.textContent = 'Verifying...';
+        try {
+            const response = await fetch('/secrets/reveal', {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                headers: {'X-Directory-Reveal': '1'}, body: data
+            });
+            if (id !== generation || document.hidden) return;
+            if (!response.ok) {
+                const message = {403: 'Reveal refused. Verify the administration password.',
+                    404: 'No managed active password. Import deployment settings or save credentials first.',
+                    429: 'Too many attempts. Try again in one minute.'}[response.status];
+                hide(message || 'Unable to reveal password.');
+                return;
+            }
+            const result = await response.json();
+            if (id !== generation || document.hidden) return;
+            value.value = result.password;
+            value.type = 'text';
+            panel.hidden = false;
+            submit.disabled = false;
+            status.textContent = 'Visible for 30 seconds. Copy only if needed.';
+            timer = setTimeout(() => hide('Password hidden.'), 30000);
+        } catch (_) {
+            if (id === generation) hide('Unable to reveal password.');
+        } finally {
+            data.delete('current');
+        }
+    });
+}
 """
 
 
@@ -191,7 +252,7 @@ class AdminServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, directory, store, schedule, username, password, *, password_file=None, secrets_root=None):
+    def __init__(self, address, directory, store, schedule, username, password, *, password_file=None, secrets_root=None, reveal_enabled=False):
         if not username or ":" in username or not password:
             raise ValueError("Dedicated administration credentials are required")
         self.directory = directory
@@ -203,6 +264,8 @@ class AdminServer(ThreadingHTTPServer):
         self.password_lock = threading.Lock()
         self.secrets_root = Path(secrets_root) if secrets_root else None
         self.secrets_lock = threading.Lock()
+        self.reveal_enabled = reveal_enabled
+        self.reveal_failures = []
         self.csrf = secrets.token_urlsafe(32)
         super().__init__(address, AdminHandler)
 
@@ -283,7 +346,7 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; form-action 'self'; "
-                         "frame-ancestors 'none'; base-uri 'none'")
+                         "frame-ancestors 'none'; base-uri 'none'; connect-src 'self'")
         for key, value in (headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
@@ -588,7 +651,7 @@ class AdminHandler(BaseHTTPRequestHandler):
         return body
 
     def secrets_page(self, message=None, status=200):
-        body = '<p class="muted">Manage private credentials. Existing passwords are never displayed. Use trusted HTTPS for this page.</p>'
+        body = '<p class="muted">Manage private credentials. Existing passwords are hidden by default. Use trusted HTTPS for this page.</p>'
         if message:
             body += '<p class="' + ("warning" if status >= 400 else "good") + '" role="status">' + e(message) + '</p>'
         body += self.admin_password_form()
@@ -596,6 +659,18 @@ class AdminHandler(BaseHTTPRequestHandler):
             body += '<section class="panel"><p>Service credential management is disabled by the deployment configuration.</p></section>'
             self.html("Secrets Management", "/secrets", body, status=status)
             return
+        if self.server.reveal_enabled:
+            body += '<section class="panel"><h2>Reveal saved password</h2>'
+            body += '<p class="muted">Re-enter the administration password to reveal one managed service password for 30 seconds. It is hidden when you leave this tab. The administration password itself is never returned.</p>'
+            body += '<form id="reveal-secret" method="post" action="/secrets/reveal">' + csrf_field(self.server.csrf)
+            body += '<label for="reveal-service">Service</label><select id="reveal-service" name="service"><option value="polycom">Polycom</option><option value="talk">UniFi Talk</option><option value="gigaset">Gigaset</option><option value="ldap">LDAP</option></select>'
+            body += '<label for="reveal-current">Administration password</label><input id="reveal-current" name="current" type="password" required autocomplete="current-password">'
+            body += '<button id="reveal-submit" disabled>Reveal password</button></form>'
+            body += '<div id="revealed-panel" hidden><label for="revealed-value">Saved password</label><input id="revealed-value" type="text" readonly autocomplete="off">'
+            body += '<div class="row"><button type="button" data-copy="revealed-value">Copy</button><button type="button" id="reveal-hide">Hide now</button></div></div>'
+            body += '<p id="reveal-status" role="status" aria-live="polite"></p></section>'
+        else:
+            body += '<section class="panel"><p>Saved password reveal is disabled by the deployment configuration.</p></section>'
         defaults = {
             "talk": ("UniFi Talk service account", os.environ.get("TALK_USERNAME", ""), True),
             "polycom": ("Polycom provisioning", os.environ.get("POLYCOM_USERNAME", "polycom"), True),
@@ -631,6 +706,39 @@ class AdminHandler(BaseHTTPRequestHandler):
                 body += '<button name="intent" value="test">Test connection</button> '
             body += '<button name="intent" value="save">Save configuration</button></form></section>'
         self.html("Secrets Management", "/secrets", body, status=status)
+
+    def reveal_secret(self, one):
+        # No reusable unlock session: every disclosure requires fresh reauthentication.
+        if (self.server.secrets_root is None or not self.server.reveal_enabled
+                or self.headers.get("X-Directory-Reveal") != "1"):
+            self.respond(403, b"Password reveal unavailable")
+            return
+        service = one("service")
+        if service not in SERVICES:
+            raise ValueError("Invalid service")
+        supplied = one("current").encode("utf-8")
+        with self.server.secrets_lock, self.server.password_lock:
+            now = time.monotonic()
+            self.server.reveal_failures = [t for t in self.server.reveal_failures if now - t < 60]
+            if len(self.server.reveal_failures) >= 5:
+                self.respond(429, b"Too many attempts. Try again in one minute.")
+                return
+            expected = self.server.username.encode("utf-8") + b":" + supplied
+            if (not self.authorized_unlocked()
+                    or not hmac.compare_digest(expected, self.server.expected)):
+                self.server.reveal_failures.append(now)
+                self.respond(403, b"Incorrect administration password")
+                return
+            self.server.reveal_failures.clear()
+            settings = read_settings(self.server.secrets_root / service / "settings.json", service)
+            if settings is None:
+                self.respond(404, b"Deployment password not imported into Secrets Management")
+                return
+            if not settings.get("required", True):
+                self.respond(404, b"Anonymous access: no active password")
+                return
+            body = json.dumps({"password": settings["password"]}).encode("utf-8")
+            self.respond(200, body, "application/json; charset=utf-8")
 
     def update_secret(self, one, params):
         if self.server.secrets_root is None:
@@ -699,7 +807,7 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authenticate():
             return
-        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save", "/admin/password", "/secrets/save"):
+        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save", "/admin/password", "/secrets/save", "/secrets/reveal"):
             self.respond(404, b"Not found")
             return
         try:
@@ -719,6 +827,9 @@ class AdminHandler(BaseHTTPRequestHandler):
             token = one("csrf")
             if not hmac.compare_digest(token.encode("utf-8"), self.server.csrf.encode("utf-8")):
                 self.respond(403, b"Invalid request token")
+                return
+            if self.path == "/secrets/reveal":
+                self.reveal_secret(one)
                 return
             if self.path == "/secrets/save":
                 message = self.update_secret(one, params)
@@ -754,7 +865,9 @@ class AdminHandler(BaseHTTPRequestHandler):
                 location = "/synchronization?saved=1"
             self.respond(303, headers={"Location": location})
         except (ValueError, UnicodeError, OverflowError):
-            if self.path == "/secrets/save":
+            if self.path == "/secrets/reveal":
+                self.respond(400, b"Invalid reveal request")
+            elif self.path == "/secrets/save":
                 self.secrets_page("Configuration rejected. Verify credentials, policy, permissions and TLS trust. Existing configuration was not changed.", status=400)
             elif self.path == "/admin/password":
                 self.about(error="Password change rejected. Verify the current password, length and confirmation.", status=400)
@@ -789,7 +902,8 @@ def main():
         raise ValueError("Non-loopback plaintext administration requires explicit opt-in")
     with AdminServer((host, port), directory, PlanStore(cache, default), schedule,
                      os.environ["ADMIN_USERNAME"], password, password_file=writable_password,
-                     secrets_root=Path("/run/managed") if secrets_enabled() else None) as server:
+                     secrets_root=Path("/run/managed") if secrets_enabled() else None,
+                     reveal_enabled=os.environ.get("ADMIN_SECRET_REVEAL", "0") == "1") as server:
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert, key)

@@ -75,3 +75,5 @@ To enable the WebUI password editor, set ADMIN_PASSWORD_CHANGE=1 and ADMIN_CONFI
 ## Optional centralized secrets
 
 To enable the new Secrets Management UI, prepare the four private managed subdirectories and set MANAGED_SECRETS=1 and MANAGED_CONFIG_MODE=rw alongside the admin-password options. Follow [Secrets Management setup](secrets.md) before starting or recreating the named project. Do not mount the original Talk or phone configuration directories into admin. The managed subdirectories are individually mounted read-only into their respective services. This remains a four-container deployment when LDAP is disabled.
+
+For optional saved password reveal set ADMIN_SECRET_REVEAL=1 and follow the one-time [legacy secrets import](secrets.md#reveal-saved-passwords-optional) before starting the named project. The permanent admin container does not mount legacy phone or Talk password directories.

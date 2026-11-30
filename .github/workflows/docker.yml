@@ -41,6 +41,7 @@ jobs:
             echo "GIGASET_ALLOW_PLAINTEXT=1"
             echo "ADMIN_ALLOW_PLAINTEXT=1"
             echo "ADMIN_PASSWORD_CHANGE=1"
+            echo "ADMIN_SECRET_REVEAL=1"
             echo "ADMIN_CONFIG_MODE=rw"
             echo "MANAGED_SECRETS=1"
             echo "MANAGED_CONFIG_MODE=rw"

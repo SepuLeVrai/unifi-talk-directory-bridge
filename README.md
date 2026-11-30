@@ -84,3 +84,5 @@ Optional Polycom local directory provisioning (VVX and SoundPoint IP450/IP650): 
 Synology Container Manager users: see [named project migration](docs/docker.md#synology-container-manager-project) and [release notes](CHANGELOG.md). Administration password rotation is available as an explicit opt-in with a writable admin-only config mount.
 
 The optional [Secrets Management page](docs/secrets.md) centralizes administration password rotation, UniFi Talk service-account configuration and verification, and Polycom, Gigaset and optional LDAP authentication. It generates 30-character phone passwords in the browser, persists private per-service overrides and reloads them without a container restart. Deployment settings remain the fallback until an override is saved.
+
+Optional saved service password reveal requires fresh administrator reauthentication. See [Secrets Management](docs/secrets.md) for the opt-in and one-time migration of existing credentials.

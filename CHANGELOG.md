@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-rc.3
+
+- Optional per-service saved password reveal with fresh administrator password verification, CSRF, POST-only response, no-store headers, and rate limiting.
+- Browser hides and clears the revealed field after 30 seconds, on tab changes or on demand. No persistent unlock session; the administrator password is not returned.
+- One-time migration helper imports existing private deployment credentials without rotating them or overwriting managed settings.
+
 ## v0.2.0-rc.2
 
 - Dedicated Secrets Management UI for administration, Talk, Polycom, Gigaset and optional LDAP.

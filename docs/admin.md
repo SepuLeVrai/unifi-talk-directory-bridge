@@ -45,3 +45,5 @@ Enable ADMIN_PASSWORD_CHANGE=1 and a writable admin-only configuration directory
 ## Secrets Management
 
 The dedicated Secrets Management page brings administration password rotation and optional service credential management together. The original administration password form remains available under Settings / About for compatibility. See [Secrets Management](secrets.md) for generation, verification, live reload, storage and migration. Existing credentials are never displayed; copy a newly generated password before saving.
+
+Saved service passwords may optionally be revealed one at a time after re-entering the current administrator password. See [Secrets Management](secrets.md#reveal-saved-passwords-optional). Normal pages never contain saved secret values.

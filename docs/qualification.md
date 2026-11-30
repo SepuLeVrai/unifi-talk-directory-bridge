@@ -41,3 +41,5 @@ A structurally valid but incomplete nonempty upstream contact list cannot be dis
 No live contact values, private addresses or device identifiers are published. Server-side results are not a claim of end-to-end display or periodic polling.
 
 RC2 additionally requires authenticated and CSRF-protected secret changes, rejected invalid credentials and TLS origins, preservation of the active Talk settings and cache on failure, hot rotation of phone Basic/Digest credentials, authenticated/anonymous Gigaset and LDAP transitions, and rejection of old LDAP credentials on subsequent searches. The revised deployment and UI must still be tested on the actual NAS.
+
+RC3 adds reveal endpoint tests (authentication, CSRF, fresh reauthentication, no-store, anonymous and missing credentials, rate limiting, opt-out), synthetic migration tests and Docker reveal of a managed Polycom credential. Actual browser timing and the NAS migration still require physical deployment verification.

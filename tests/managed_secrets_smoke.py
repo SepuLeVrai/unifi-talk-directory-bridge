@@ -38,6 +38,17 @@ def denied(port, path, user, password):
 def main():
     path = "/020000000001-directory.xml"
     save("polycom", username="rotated-phone", password=NEW)
+    import json
+    page = get(8081, "/secrets", "admin", OLD)
+    assert NEW.encode() not in page
+    csrf = re.search(rb'name="csrf" value="([^"]+)"', page).group(1).decode()
+    data = urllib.parse.urlencode(dict(service="polycom", current=OLD, csrf=csrf)).encode()
+    token = base64.b64encode(("admin:" + OLD).encode()).decode()
+    request = urllib.request.Request(BASE + "/secrets/reveal", data=data,
+                                    headers={"Authorization": "Basic " + token, "X-Directory-Reveal": "1"})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.headers["Cache-Control"] == "no-store"
+        assert json.load(response) == {"password": NEW}
     denied(8082, path, "polycom", OLD)
     assert b"+12025550101" in get(8082, path, "rotated-phone", NEW)
     url = "http://127.0.0.1:8082" + path

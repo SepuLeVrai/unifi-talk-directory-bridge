@@ -32,7 +32,7 @@ class AdminTests(unittest.TestCase):
         for service in ("talk", "polycom", "gigaset", "ldap"):
             (self.secrets_root / service).mkdir(parents=True)
         self.server = AdminServer(("127.0.0.1", 0), self.directory, self.store, Schedule(),
-                                  "admin", b"synthetic-password", password_file=self.password_file, secrets_root=self.secrets_root)
+                                  "admin", b"synthetic-password", password_file=self.password_file, secrets_root=self.secrets_root, reveal_enabled=True)
         worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         worker.start()
         self.addCleanup(self.server.server_close)
@@ -231,3 +231,50 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(self.post("/secrets/save", {**form, "service": "../bad"})[0], 400)
         self.server.secrets_root = None
         self.assertEqual(self.post("/secrets/save", form)[0], 400)
+
+    def test_secret_reveal_requires_fresh_password_and_never_appears_in_get(self):
+        import json
+        from bridge.managed_secrets import write_settings
+        secret = "0123456789abcdef0123456789abcd"
+        write_settings(self.secrets_root / "polycom" / "settings.json", "polycom",
+                       {"username": "polycom", "password": secret})
+        form = {"csrf": self.server.csrf, "service": "polycom", "current": "synthetic-password"}
+        def reveal(fields, auth=True, marker=True):
+            headers = dict(self.auth if auth else {})
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            if marker:
+                headers["X-Directory-Reveal"] = "1"
+            self.conn.request("POST", "/secrets/reveal", urlencode(fields), headers)
+            response = self.conn.getresponse()
+            return response.status, response.read(), dict(response.getheaders())
+        self.assertNotIn(secret, self.get("/secrets")[1])
+        self.assertEqual(self.get("/secrets/reveal")[0], 404)
+        self.assertEqual(reveal(form, auth=False)[0], 401)
+        self.assertEqual(reveal(form, marker=False)[0], 403)
+        self.assertEqual(reveal({**form, "csrf": "wrong"})[0], 403)
+        code, body, headers = reveal(form)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body), {"password": secret})
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(reveal({**form, "service": "admin"})[0], 400)
+        self.assertEqual(reveal({**form, "service": "talk"})[0], 404)
+        self.assertNotIn(secret, self.get("/secrets")[1])
+        for _ in range(5):
+            code, body, _ = reveal({**form, "current": "wrong"})
+            self.assertEqual(code, 403)
+            self.assertNotIn(secret.encode(), body)
+        self.assertEqual(reveal(form)[0], 429)
+        self.server.reveal_failures.clear()
+        self.server.reveal_enabled = False
+        self.assertEqual(reveal(form)[0], 403)
+
+    def test_reveal_anonymous_has_no_password(self):
+        from bridge.managed_secrets import write_settings
+        write_settings(self.secrets_root / "gigaset" / "settings.json", "gigaset",
+                       {"username": "reader", "password": "", "required": False})
+        self.conn.request("POST", "/secrets/reveal", urlencode({
+            "csrf": self.server.csrf, "service": "gigaset", "current": "synthetic-password"}),
+            {**self.auth, "Content-Type": "application/x-www-form-urlencoded", "X-Directory-Reveal": "1"})
+        response = self.conn.getresponse()
+        self.assertEqual(response.status, 404)
+        self.assertIn(b"Anonymous", response.read())

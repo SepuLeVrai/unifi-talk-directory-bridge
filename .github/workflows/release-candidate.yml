@@ -8,7 +8,7 @@ permissions:
   contents: write
   actions: read
 concurrency:
-  group: release-v0.2.0-rc.2
+  group: release-v0.2.0-rc.3
   cancel-in-progress: false
 jobs:
   publish:
@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          tag=v0.2.0-rc.2
+          tag=v0.2.0-rc.3
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$SHA" || exit 0
           runs="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&per_page=100")"
@@ -34,6 +34,6 @@ jobs:
             fi
           done
           gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$SHA" --jq .content | base64 -d > notes.md
-          grep -q '^## v0.2.0-rc.2$' notes.md
-          awk '/^## v0.2.0-rc.2$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
-          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.2" --notes-file release-notes.md
+          grep -q '^## v0.2.0-rc.3$' notes.md
+          awk '/^## v0.2.0-rc.3$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
+          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.3" --notes-file release-notes.md

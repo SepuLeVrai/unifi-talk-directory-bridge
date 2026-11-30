@@ -110,6 +110,8 @@ services:
       ADMIN_TLS_CERT: "${ADMIN_TLS_CERT:-}"
       ADMIN_TLS_KEY: "${ADMIN_TLS_KEY:-}"
       ADMIN_PASSWORD_CHANGE: "${ADMIN_PASSWORD_CHANGE:-0}"
+      ADMIN_SECRET_REVEAL: "${ADMIN_SECRET_REVEAL:-0}"
+      TALK_CA_FILE: "${TALK_CA_FILE:-}"
       MANAGED_SECRETS: "${MANAGED_SECRETS:-0}"
       TALK_URL: "${TALK_URL:?Set the local UniFi OS HTTPS origin}"
       TALK_USERNAME: "${TALK_USERNAME:?Set the local service account}"
