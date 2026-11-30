@@ -9,6 +9,8 @@ from pathlib import Path
 import signal
 import sqlite3
 import threading
+import time
+from .scheduling import Plan, PlanStore, due_at, schedule_status
 
 from .cache import Cache, InvalidSnapshot
 from .talk import TalkClient, TalkError
@@ -105,6 +107,41 @@ class SyncRunner:
             stop.wait(self.next_delay())
 
 
+class PlannedWorker:
+    """One worker owns the session; all manual and automatic requests serialize."""
+    def __init__(self, runner, store):
+        self.runner = runner
+        self.store = store
+        self.retry_at = 0.0
+        self.last_plan = None
+
+    def tick(self, now=None, monotonic=None):
+        now = now or datetime.now(timezone.utc)
+        monotonic = time.monotonic() if monotonic is None else monotonic
+        plan, effective = self.store.get()
+        version = (plan, effective)
+        if version != self.last_plan:
+            self.retry_at = 0.0
+            self.last_plan = version
+        manual = self.store.take_manual()
+        due = due_at(plan, effective, self.runner.cache.sync_status(), now)
+        if not manual and (due is None or due > now or monotonic < self.retry_at):
+            return False
+        success = self.runner.run_once()
+        if success:
+            self.retry_at = 0.0
+        else:
+            # Backoff is independent of the calendar or refresh interval.
+            # It is reset on restart/configuration change; no tight retry loop.
+            self.retry_at = monotonic + self.runner.next_delay()
+        return True
+
+    def run_forever(self, stop):
+        while not stop.is_set():
+            self.tick()
+            stop.wait(5)
+
+
 def build_runner(cache, schedule):
     password = Path(os.environ["TALK_PASSWORD_FILE"]).read_text(encoding="utf-8").rstrip("\r\n")
     if not password:
@@ -125,14 +162,25 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="synchronize once and exit")
     mode.add_argument("--status", action="store_true", help="print cached status as JSON")
+    mode.add_argument("--request", action="store_true", help="queue manual refresh for the worker")
+    mode.add_argument("--set-plan", help="persist schedule settings as a JSON object")
     args = parser.parse_args()
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         schedule = Schedule.from_env()
         cache = Cache(os.environ["DIRECTORY_DB"])
+        default = Plan(mode="interval" if "SYNC_INTERVAL_SECONDS" in os.environ else "calendar",
+                       interval_seconds=schedule.interval)
+        store = PlanStore(cache, default)
         if args.status:
-            print(json.dumps(snapshot_status(cache, schedule.stale_after)))
+            print(json.dumps(schedule_status(store, snapshot_status(cache, schedule.stale_after))))
+            return 0
+        if args.request:
+            store.request_manual()
+            return 0
+        if args.set_plan is not None:
+            store.save(Plan.from_dict(json.loads(args.set_plan)))
             return 0
         runner = build_runner(cache, schedule)
         if args.once:
@@ -140,7 +188,7 @@ def main():
         stop = threading.Event()
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, lambda *_: stop.set())
-        runner.run_forever(stop)
+        PlannedWorker(runner, store).run_forever(stop)
         return 0
     except Exception as error:
         LOG.error("Synchronization initialization failed: %s", type(error).__name__)

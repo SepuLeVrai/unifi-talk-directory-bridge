@@ -42,7 +42,7 @@ This command is not yet a complete directory service. Do not expose the SQLite f
 
 ## Automatic synchronization
 
-Run `python -m bridge.sync` for the periodic worker (default 300 seconds), or `python -m bridge.sync --status` to inspect persisted readiness and staleness. See [synchronization settings](docs/synchronization.md) for bounded retry, empty-snapshot protection and shutdown behavior.
+Run `python -m bridge.sync` for the worker (default daily at midnight UTC), or `python -m bridge.sync --status` to inspect persisted readiness, schedule and staleness. Calendar, interval and manual-only modes are supported; `--request` queues a manual refresh and `--set-plan` saves settings without a restart. See [synchronization settings](docs/synchronization.md) for bounded retry, empty-snapshot protection and shutdown behavior.
 
 ## Shared directory query layer
 
