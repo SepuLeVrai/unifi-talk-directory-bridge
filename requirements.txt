@@ -1,1 +1,2 @@
 phonenumbers==9.0.44
+ldaptor==21.2.0
