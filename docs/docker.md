@@ -77,3 +77,22 @@ To enable the WebUI password editor, set ADMIN_PASSWORD_CHANGE=1 and ADMIN_CONFI
 To enable the new Secrets Management UI, prepare the four private managed subdirectories and set MANAGED_SECRETS=1 and MANAGED_CONFIG_MODE=rw alongside the admin-password options. Follow [Secrets Management setup](secrets.md) before starting or recreating the named project. Do not mount the original Talk or phone configuration directories into admin. The managed subdirectories are individually mounted read-only into their respective services. This remains a four-container deployment when LDAP is disabled.
 
 For optional saved password reveal set ADMIN_SECRET_REVEAL=1 and follow the one-time [legacy secrets import](secrets.md#reveal-saved-passwords-optional) before starting the named project. The permanent admin container does not mount legacy phone or Talk password directories.
+
+## Preserve local Compose customizations during migration and upgrades
+
+A real Synology RC3 migration exposed a missing local hostname mapping: the previous Compose project could resolve the console through an extra_hosts entry, but the replacement project could not resolve the same hostname using DNS alone. This caused both manual sync and the administration connection test to fail, despite identical credentials and CA material. Restoring the mapping for sync and admin resolved the failure. No application or credential change was required.
+
+Before replacing a Compose file, compare the effective old configuration with the new file and preserve private overrides, including extra_hosts, DNS, network settings, environment and mounts. Use the actual project name with -p when running CLI commands against a DSM-created project. Keep the local settings out of version control. The following example uses fictional values only; replace them with your own existing verified hostname and address.
+
+```yaml
+# Private local override, not part of the upstream repository.
+services:
+  sync:
+    extra_hosts:
+      - "console.example.test:192.0.2.10"
+  admin:
+    extra_hosts:
+      - "console.example.test:192.0.2.10"
+```
+
+Merge this into the active DSM Compose file, or use a private Compose override explicitly loaded on every CLI invocation and by any deployment workflow. Do not assume DSM loads an override automatically. Retain the HTTPS hostname that matches the UniFi certificate; do not replace the URL with a raw IP to bypass name or certificate checks. After editing the active file, validate with `docker compose -p PROJECT config --quiet` and recreate only the affected services with `docker compose -p PROJECT up -d --no-build --no-deps --force-recreate sync admin` (replace PROJECT with the existing name). Verify hostname resolution in both containers, the WebUI connection test and manual sync. Back up the private Compose customization before future source updates. The documented four-service migration is confirmed on a real Synology deployment; stopped legacy containers can be removed after acceptance, without deleting their persistent data or rollback backups.

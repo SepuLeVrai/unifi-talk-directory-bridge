@@ -25,21 +25,34 @@ The end-to-end tests require OpenSSL to generate a temporary self-signed test ce
 
 ## Remaining limitations
 
-A Synology deployment and actual telephone network requests have been observed; the revised four-service project, password editor in DSM and remaining physical telephone interoperability checks must be verified before a stable release. Older firmware may not support the same TLS versions, authentication behavior, LDAP controls or multi-value number display. Do not modify an existing telephone's SIP configuration to qualify the directory.
+The revised four-service Synology project and administration password change/reveal have been confirmed by the deployment operator. Remaining physical Polycom checks and unattended polling must be completed before a stable release. Older firmware may not support the same TLS versions, authentication behavior, LDAP controls or multi-value number display. Do not modify an existing telephone's SIP configuration to qualify the directory.
 
 A structurally valid but incomplete nonempty upstream contact list cannot be distinguished reliably from legitimate deletions. Back up the private cache and never publish real contact payloads, secrets, configuration exports or logs containing personal information.
+
+## Observed deployment qualification (v0.2.0-rc.3, 2026-11-30)
+
+These are operator-reported results from one real installation, not claims of universal hardware compatibility. Automated unit and Docker integration checks passed on the published RC3 commit. No live contact data, private addresses or device identifiers are included.
+
+| Deployment check | Status |
+| --- | --- |
+| Synology Container Manager named project with four healthy services, LDAP not running in the new project | PASS |
+| Existing contact cache and managed credential import | PASS |
+| UniFi Talk manual synchronization from WebUI after restoring local hostname mapping | PASS |
+| WebUI administration password change and saved-secret reveal | PASS (operator confirmed) |
+| Polycom provisioning after soft reset | PASS (operator confirmed) |
+| Polycom unattended relative polling (24 hours) | PENDING |
 
 ## Observed hardware qualification (release candidate)
 
 | Device | Observed server-side result | Pending |
 | --- | --- | --- |
-| VVX 500, UC 5.9.8.5760 | HTTP authentication, configuration and directory transfers | Local installation, caller name, directory dialing, polling |
-| SoundPoint IP450, UC 4.0.15.1047 | Digest and configuration/directory transfers after password rotation to 30 characters | Local installation, caller name, directory dialing, polling |
-| Gigaset C530 IP | Reverse lookup, HTTP 200 with one matching entry | Handset display, manual lookup and dialing |
+| VVX 500, UC 5.9.8.5760 | HTTP authentication, configuration and directory transfers, including after restart | Local directory presence/search and dialing, incoming caller-name display, unattended polling |
+| SoundPoint IP450, UC 4.0.15.1047 | Digest and configuration/directory transfers after password rotation to 30 characters, including after restart | Local directory presence/search and dialing, incoming caller-name display, unattended polling |
+| Gigaset C530 IP | Reverse lookup, HTTP 200 with one matching entry; caller-name display on both handsets confirmed by operator | Manual lookup/dialing and alternate authentication/TLS modes not separately evidenced |
 | SoundPoint IP650 | Shared profile only | Physical qualification |
 
-No live contact values, private addresses or device identifiers are published. Server-side results are not a claim of end-to-end display or periodic polling.
+No live contact values, private addresses or device identifiers are published. Successful Polycom transfers do not establish local contact installation or display. A soft reset verifies restart-triggered provisioning, not an unattended timer. To verify the latter, leave each phone running for its configured polling interval and check Activity for a new successful directory download by its registered MAC, without a reboot or manual update.
 
-RC2 additionally requires authenticated and CSRF-protected secret changes, rejected invalid credentials and TLS origins, preservation of the active Talk settings and cache on failure, hot rotation of phone Basic/Digest credentials, authenticated/anonymous Gigaset and LDAP transitions, and rejection of old LDAP credentials on subsequent searches. The revised deployment and UI must still be tested on the actual NAS.
+RC2 additionally requires authenticated and CSRF-protected secret changes, rejected invalid credentials and TLS origins, preservation of the active Talk settings and cache on failure, hot rotation of phone Basic/Digest credentials, authenticated/anonymous Gigaset and LDAP transitions, and rejection of old LDAP credentials on subsequent searches. The revised deployment and WebUI have been tested on the actual NAS as recorded above; the automated tests cover additional protocol and failure cases.
 
-RC3 adds reveal endpoint tests (authentication, CSRF, fresh reauthentication, no-store, anonymous and missing credentials, rate limiting, opt-out), synthetic migration tests and Docker reveal of a managed Polycom credential. Actual browser timing and the NAS migration still require physical deployment verification.
+RC3 adds reveal endpoint tests (authentication, CSRF, fresh reauthentication, no-store, anonymous and missing credentials, rate limiting, opt-out), synthetic migration tests and Docker reveal of a managed Polycom credential. The NAS migration and WebUI secret reveal have been confirmed by the operator. Exact browser timeout behavior has not been separately measured in that deployment.

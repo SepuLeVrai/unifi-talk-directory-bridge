@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased documentation
+
+- Record RC3 Synology four-container migration, restored hostname mapping, successful WebUI manual sync, administration password change and secret reveal, and Gigaset C530 IP handset caller-name display.
+- Document preservation of private Compose extra_hosts and other local overrides on migration/upgrades.
+- Record successful Polycom restart-triggered downloads separately from pending local directory search, incoming caller-name display and unattended 24-hour polling. No runtime changes.
+
 ## v0.2.0-rc.3
 
 - Optional per-service saved password reveal with fresh administrator password verification, CSRF, POST-only response, no-store headers, and rate limiting.

@@ -2,7 +2,7 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** release candidate. A Synology Docker deployment has demonstrated directory transfers on Polycom VVX 500 and SoundPoint IP450, and successful Gigaset C530 IP reverse-query responses. Phone-side contact installation, caller name display, periodic polling and the new deployment/password editor remain qualification items.
+**Development status:** release candidate (v0.2.0-rc.3). The four-service Synology Container Manager migration, manual Talk synchronization, administration password change, secret reveal and Gigaset C530 IP caller-name display have been confirmed by the deployment operator. Polycom VVX 500 and SoundPoint IP450 have successfully downloaded their directories, including after a phone restart. Local directory search, incoming caller-name display and unattended periodic polling on both Polycom models remain open. See the [qualification matrix](docs/qualification.md).
 
 ## Intended architecture
 
@@ -54,7 +54,7 @@ See [LDAP setup and Polycom configuration notes](docs/ldap.md). The adapter supp
 
 ## Gigaset development preview
 
-See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides authenticated HTTP/XML directory search and exact reverse lookup using the shared cache. Hardware interoperability is not yet confirmed.
+See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides authenticated HTTP/XML directory search and exact reverse lookup using the shared cache. C530 IP reverse lookup and caller-name display on both handsets have been confirmed by the deployment operator in a trusted local HTTP deployment; other modes remain unqualified.
 
 ## Administration development preview
 

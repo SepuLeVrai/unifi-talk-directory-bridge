@@ -47,3 +47,7 @@ Enable ADMIN_PASSWORD_CHANGE=1 and a writable admin-only configuration directory
 The dedicated Secrets Management page brings administration password rotation and optional service credential management together. The original administration password form remains available under Settings / About for compatibility. See [Secrets Management](secrets.md) for generation, verification, live reload, storage and migration. Existing credentials are never displayed; copy a newly generated password before saving.
 
 Saved service passwords may optionally be revealed one at a time after re-entering the current administrator password. See [Secrets Management](secrets.md#reveal-saved-passwords-optional). Normal pages never contain saved secret values.
+
+## Observed RC3 deployment
+
+The deployment operator confirmed manual Talk synchronization, administration password change and saved-secret reveal in the migrated four-service Synology project. The admin interface used explicitly enabled local HTTP; no additional web certificate or reverse proxy was required. HTTP does not encrypt credentials or revealed values, so restrict access to the trusted management network. The existing verified HTTPS connection to UniFi OS is independent and remains enabled.

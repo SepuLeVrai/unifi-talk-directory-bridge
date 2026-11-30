@@ -1,6 +1,6 @@
 # Polycom local directory provisioning (preview)
 
-The optional adapter serves a read-only contact directory to a registered MAC address. VVX 500 and SoundPoint IP450/IP650 share the XML format; the two SoundPoint models share a profile. Server-side transfers have been observed on VVX 500 (5.9.8.5760) and SoundPoint IP450 (4.0.15.1047); phone-side contact installation, matching and polling remain to be verified. The adapter does not provide SIP account configuration, firmware, local override uploads or a general-purpose provisioning server.
+The optional adapter serves a read-only contact directory to a registered MAC address. VVX 500 and SoundPoint IP450/IP650 share the XML format; the two SoundPoint models share a profile. Server-side transfers have been observed on VVX 500 (5.9.8.5760) and SoundPoint IP450 (4.0.15.1047); the operator also confirmed successful provisioning after a phone soft reset. Phone-side contact installation/search, incoming caller-name matching and unattended periodic polling remain to be verified. The adapter does not provide SIP account configuration, firmware, local override uploads or a general-purpose provisioning server.
 
 ## Enable the optional service
 
@@ -40,3 +40,7 @@ Authentication requests without credentials or with an expired valid Digest nonc
 ## SoundPoint password compatibility
 
 On an actual SoundPoint IP450 running 4.0.15.1047, a 32-character hexadecimal provisioning password produced Digest responses matching only its first 31 characters. A newly generated 30-character hexadecimal password resolved the failure and both the IP450 and VVX 500 successfully downloaded their directories. Use `openssl rand -hex 15` to generate a 30-character dedicated provisioning password for mixed deployments. Do not accept truncated passwords on the server. This is an observed firmware behavior, not a documented limit for every SoundPoint model; IP650 remains untested. The bridge supports both Basic and Digest. Normal auth / started / 401 entries are challenges, not failures; auth / denied is a rejected response. Writes are intentionally rejected with 405. A 200 directory transfer is not proof of local installation.
+
+## Restart versus periodic polling
+
+The physical deployment confirmed a successful directory refresh after a phone soft reset. Do not mark the scheduled polling test as passed on that basis alone. Leave each phone running for its configured relative interval (86400 seconds by default), without a manual refresh or reboot, and verify a new successful directory download for that phone in Activity. If the journal has rotated, repeat the observation within its retention window. Check incoming caller-name display and local directory search separately on the handset.
