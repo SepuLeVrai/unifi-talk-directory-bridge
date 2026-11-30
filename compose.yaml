@@ -25,6 +25,7 @@ services:
       TALK_URL: "${TALK_URL:?Set the local UniFi OS HTTPS origin}"
       TALK_USERNAME: "${TALK_USERNAME:?Set the local service account}"
       TALK_PASSWORD_FILE: /run/config/password
+      MANAGED_SECRETS: "${MANAGED_SECRETS:-0}"
       TALK_CA_FILE: "${TALK_CA_FILE:-}"
       TALK_TIMEOUT_SECONDS: "${TALK_TIMEOUT_SECONDS:-15}"
       SYNC_ALLOW_EMPTY: "${SYNC_ALLOW_EMPTY:-0}"
@@ -32,6 +33,7 @@ services:
     volumes:
       - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
       - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/talk:/run/config:ro"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/managed/talk:/run/managed:ro"
     healthcheck:
       test: ["CMD", "python", "-m", "bridge.health", "sync"]
       interval: 30s
@@ -50,12 +52,14 @@ services:
       LDAP_PORT: "1389"
       LDAP_AUTH_REQUIRED: "${LDAP_AUTH_REQUIRED:-1}"
       LDAP_PASSWORD_FILE: /run/config/password
+      MANAGED_SECRETS: "${MANAGED_SECRETS:-0}"
       LDAP_ALLOW_PLAINTEXT: "${LDAP_ALLOW_PLAINTEXT:-0}"
       LDAP_TLS_CERT: "${LDAP_TLS_CERT:-}"
       LDAP_TLS_KEY: "${LDAP_TLS_KEY:-}"
     volumes:
       - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
       - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/ldap:/run/config:ro"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/managed/ldap:/run/managed:ro"
     ports:
       - "${LDAP_BIND_ADDRESS:-127.0.0.1}:${LDAP_HOST_PORT:-1389}:1389"
     healthcheck:
@@ -76,12 +80,14 @@ services:
       GIGASET_USERNAME: "${GIGASET_USERNAME:-reader}"
       GIGASET_AUTH_REQUIRED: "${GIGASET_AUTH_REQUIRED:-1}"
       GIGASET_PASSWORD_FILE: /run/config/password
+      MANAGED_SECRETS: "${MANAGED_SECRETS:-0}"
       GIGASET_ALLOW_PLAINTEXT: "${GIGASET_ALLOW_PLAINTEXT:-0}"
       GIGASET_TLS_CERT: "${GIGASET_TLS_CERT:-}"
       GIGASET_TLS_KEY: "${GIGASET_TLS_KEY:-}"
     volumes:
       - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
       - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/gigaset:/run/config:ro"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/managed/gigaset:/run/managed:ro"
     ports:
       - "${GIGASET_BIND_ADDRESS:-127.0.0.1}:${GIGASET_HOST_PORT:-8080}:8080"
     healthcheck:
@@ -104,12 +110,20 @@ services:
       ADMIN_TLS_CERT: "${ADMIN_TLS_CERT:-}"
       ADMIN_TLS_KEY: "${ADMIN_TLS_KEY:-}"
       ADMIN_PASSWORD_CHANGE: "${ADMIN_PASSWORD_CHANGE:-0}"
+      MANAGED_SECRETS: "${MANAGED_SECRETS:-0}"
+      TALK_URL: "${TALK_URL:?Set the local UniFi OS HTTPS origin}"
+      TALK_USERNAME: "${TALK_USERNAME:?Set the local service account}"
+      POLYCOM_USERNAME: "${POLYCOM_USERNAME:-polycom}"
+      GIGASET_USERNAME: "${GIGASET_USERNAME:-reader}"
+      GIGASET_AUTH_REQUIRED: "${GIGASET_AUTH_REQUIRED:-1}"
+      LDAP_AUTH_REQUIRED: "${LDAP_AUTH_REQUIRED:-1}"
       LDAP_HEALTH_HOST: "${LDAP_HEALTH_HOST:-}"
       POLYCOM_HEALTH_HOST: polycom
       GIGASET_HEALTH_HOST: gigaset
     volumes:
       - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
       - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/admin:/run/config:${ADMIN_CONFIG_MODE:-ro}"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/managed:/run/managed:${MANAGED_CONFIG_MODE:-ro}"
     ports:
       - "${ADMIN_BIND_ADDRESS:-127.0.0.1}:${ADMIN_HOST_PORT:-8081}:8081"
     healthcheck:
@@ -128,12 +142,14 @@ services:
       POLYCOM_PORT: "8082"
       POLYCOM_USERNAME: "${POLYCOM_USERNAME:-polycom}"
       POLYCOM_PASSWORD_FILE: /run/config/password
+      MANAGED_SECRETS: "${MANAGED_SECRETS:-0}"
       POLYCOM_ALLOW_PLAINTEXT: "${POLYCOM_ALLOW_PLAINTEXT:-0}"
       POLYCOM_TLS_CERT: "${POLYCOM_TLS_CERT:-}"
       POLYCOM_TLS_KEY: "${POLYCOM_TLS_KEY:-}"
     volumes:
       - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
       - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/polycom:/run/config:ro"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/managed/polycom:/run/managed:ro"
     ports:
       - "${POLYCOM_BIND_ADDRESS:-127.0.0.1}:${POLYCOM_HOST_PORT:-8082}:8082"
     healthcheck:

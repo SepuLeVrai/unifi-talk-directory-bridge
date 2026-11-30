@@ -12,6 +12,7 @@ from twisted.protocols.policies import TimeoutMixin
 
 from .activity import record, record_connection
 from .auth import auth_required
+from .managed_secrets import read_settings, service_path
 from .cache import Cache
 from .directory import Directory, fold, digits
 
@@ -123,6 +124,7 @@ def select_attrs(attrs, requested, types_only):
 
 class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
     authenticated = False
+    authenticated_config = None
 
     def connectionMade(self):
         super().connectionMade()
@@ -159,17 +161,23 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
         if request.version != 3:
             return ldap.LDAPBindResponse(resultCode=2)
         auth = request.auth
-        if not self.factory.auth_required:
+        try:
+            config = self.factory.auth_snapshot()
+        except (ValueError, OSError):
+            return ldap.LDAPBindResponse(resultCode=52)
+        required, password, bind_dn = config
+        if not required:
             if (isinstance(auth, bytes) and not auth and not as_text(request.dn)
                     and not getattr(request, "sasl", False)):
                 return ldap.LDAPBindResponse(resultCode=0)
             return ldap.LDAPBindResponse(resultCode=49)
-        if (not isinstance(auth, bytes) or not self.factory.password
+        if (not isinstance(auth, bytes) or not password
                 or getattr(request, "sasl", False)
-                or as_text(request.dn).casefold() != BIND_DN.casefold()
-                or not hmac.compare_digest(auth, self.factory.password)):
+                or as_text(request.dn).casefold() != bind_dn.casefold()
+                or not hmac.compare_digest(auth, password)):
             return ldap.LDAPBindResponse(resultCode=49)
         self.authenticated = True
+        self.authenticated_config = config
         return ldap.LDAPBindResponse(resultCode=0)
 
     def handle_LDAPSearchRequest(self, request, controls, reply):
@@ -197,7 +205,12 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
 
     def _search(self, request, controls, reply):
         self.checkControls(controls)
-        if self.factory.auth_required and not self.authenticated:
+        try:
+            config = self.factory.auth_snapshot()
+        except (ValueError, OSError):
+            return ldap.LDAPSearchResultDone(resultCode=52)
+        if config[0] and (not self.authenticated or self.authenticated_config != config):
+            self.authenticated = False
             return ldap.LDAPSearchResultDone(resultCode=50)
         try:
             base = as_text(request.baseObject).casefold()
@@ -265,12 +278,19 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
 class DirectoryFactory(ServerFactory):
     protocol = ReadOnlyLDAP
 
-    def __init__(self, directory, password=None, *, require_auth=True):
+    def __init__(self, directory, password=None, *, require_auth=True, managed_path=None):
         if require_auth and (not isinstance(password, bytes) or not password):
             raise ValueError("A dedicated nonempty LDAP password is required")
         self.directory = directory
         self.password = password
         self.auth_required = require_auth
+        self.managed_path = managed_path
+
+    def auth_snapshot(self):
+        settings = read_settings(self.managed_path, "ldap") if self.managed_path else None
+        if settings is None:
+            return self.auth_required, self.password, BIND_DN
+        return settings["required"], settings["password"].encode(), settings["username"]
 
 
 def main():
@@ -280,7 +300,7 @@ def main():
     password = Path(os.environ["LDAP_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n") if required else None
     factory = DirectoryFactory(Directory(Cache(os.environ["DIRECTORY_DB"]),
                                          os.environ.get("DIRECTORY_REGION")), password,
-                               require_auth=required)
+                               require_auth=required, managed_path=service_path())
     host = os.environ.get("LDAP_LISTEN", "127.0.0.1")
     port = int(os.environ.get("LDAP_PORT", "1389"))
     cert, key = os.environ.get("LDAP_TLS_CERT"), os.environ.get("LDAP_TLS_KEY")

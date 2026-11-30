@@ -20,7 +20,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class TalkClient:
-    def __init__(self, base_url, username, password, ca_file=None, timeout=15):
+    def __init__(self, base_url, username, password, ca_file=None, timeout=15, ca_data=None):
         parsed = urllib.parse.urlsplit(base_url)
         if (parsed.scheme != "https" or not parsed.hostname
                 or parsed.username or parsed.password
@@ -30,10 +30,13 @@ class TalkClient:
         self.username = username
         self.password = password
         self.timeout = timeout
+        context = ssl.create_default_context(cafile=ca_file)
+        if ca_data:
+            context.load_verify_locations(cadata=ca_data)
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
-            urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca_file)),
+            urllib.request.HTTPSHandler(context=context),
             urllib.request.HTTPCookieProcessor(self.jar),
             NoRedirect(),
         )

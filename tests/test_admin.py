@@ -28,8 +28,11 @@ class AdminTests(unittest.TestCase):
         self.store = PlanStore(cache)
         self.password_file = Path(temp.name) / "admin-password"
         self.password_file.write_bytes(b"synthetic-password")
+        self.secrets_root = Path(temp.name) / "managed"
+        for service in ("talk", "polycom", "gigaset", "ldap"):
+            (self.secrets_root / service).mkdir(parents=True)
         self.server = AdminServer(("127.0.0.1", 0), self.directory, self.store, Schedule(),
-                                  "admin", b"synthetic-password", password_file=self.password_file)
+                                  "admin", b"synthetic-password", password_file=self.password_file, secrets_root=self.secrets_root)
         worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         worker.start()
         self.addCleanup(self.server.server_close)
@@ -199,3 +202,32 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(self.get("/")[0], 200)
         self.server.password_file = None
         self.assertEqual(self.post("/admin/password", form)[0], 400)
+
+    def test_secrets_ui_auth_csrf_policy_and_private_storage(self):
+        from bridge.managed_secrets import read_settings
+        self.assertEqual(self.get("/secrets", auth=False)[0], 401)
+        self.assertEqual(self.get("/assets/secrets.js", auth=False)[0], 401)
+        self.assertIn("crypto.getRandomValues", self.get("/assets/secrets.js")[1])
+        secret = "0123456789abcdef0123456789abcd"
+        form = {"csrf": self.server.csrf, "service": "polycom", "intent": "save",
+                "username": "synthetic-phone", "password": secret}
+        path = self.secrets_root / "polycom" / "settings.json"
+        self.assertEqual(self.post("/secrets/save", form, auth=False)[0], 401)
+        self.assertEqual(self.post("/secrets/save", {**form, "csrf": "wrong"})[0], 403)
+        self.assertEqual(self.post("/secrets/save", {**form, "password": secret + "ab"})[0], 400)
+        self.assertFalse(path.exists())
+        code, body = self.post("/secrets/save", form)
+        self.assertEqual(code, 200)
+        self.assertNotIn(secret, body)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(read_settings(path, "polycom")["password"], secret)
+        self.assertNotIn(secret, self.get("/secrets")[1])
+        self.assertEqual(self.post("/secrets/save", {**form, "password": ""})[0], 200)
+        self.assertEqual(self.post("/secrets/save", {**form, "password": "", "username": "new"})[0], 400)
+        anon = {**form, "service": "gigaset", "required": "0", "password": ""}
+        self.assertEqual(self.post("/secrets/save", anon)[0], 400)
+        self.assertEqual(self.post("/secrets/save", {**anon, "allow_anonymous": "1"})[0], 200)
+        self.assertFalse(read_settings(self.secrets_root / "gigaset" / "settings.json", "gigaset")["required"])
+        self.assertEqual(self.post("/secrets/save", {**form, "service": "../bad"})[0], 400)
+        self.server.secrets_root = None
+        self.assertEqual(self.post("/secrets/save", form)[0], 400)

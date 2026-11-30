@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 
 from .activity import record, record_connection
 from .auth import auth_required
+from .managed_secrets import read_settings, service_path
 from .cache import Cache
 from .directory import Directory, digits, fold, parse_number
 import phonenumbers
@@ -163,13 +164,22 @@ def search_xml(directory, params):
 class GigasetServer(HTTPServer):
     allow_reuse_address = True
 
-    def __init__(self, address, directory, username=None, password=None, *, require_auth=True):
+    def __init__(self, address, directory, username=None, password=None, *, require_auth=True, managed_path=None):
         if require_auth and (not username or ":" in username or not password):
             raise ValueError("Dedicated directory credentials are required")
         self.directory = directory
         self.expected = username.encode("utf-8") + b":" + password if require_auth else None
         self.auth_required = require_auth
+        self.managed_path = managed_path
         super().__init__(address, GigasetHandler)
+
+    def auth_snapshot(self):
+        settings = read_settings(self.managed_path, "gigaset") if self.managed_path else None
+        if settings is None:
+            return self.auth_required, self.expected
+        required = settings["required"]
+        expected = (settings["username"] + ":" + settings["password"]).encode("utf-8") if required else None
+        return required, expected
 
     def get_request(self):
         conn, addr = super().get_request()
@@ -190,7 +200,8 @@ class GigasetHandler(BaseHTTPRequestHandler):
         pass
 
     def authorized(self):
-        if not self.server.auth_required:
+        required, expected = self.server.auth_snapshot()
+        if not required:
             return True
         value = self.headers.get("Authorization", "")
         scheme, _, token = value.partition(" ")
@@ -200,7 +211,7 @@ class GigasetHandler(BaseHTTPRequestHandler):
             supplied = base64.b64decode(token, validate=True)
         except (ValueError, binascii.Error):
             return False
-        return hmac.compare_digest(supplied, self.server.expected)
+        return hmac.compare_digest(supplied, expected)
 
     def send_body(self, status, body, content_type="text/plain; charset=utf-8", challenge=False, query_kind=None):
         outcome = "success" if status == 200 else "denied" if status in (401, 403, 405) else "failure"
@@ -227,7 +238,12 @@ class GigasetHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if not self.authorized():
+        try:
+            authorized = self.authorized()
+        except (ValueError, OSError):
+            self.send_body(503, b"Service unavailable")
+            return
+        if not authorized:
             self.send_body(401, b"Authentication required", challenge=True)
             return
         if len(self.path) > 4096:
@@ -272,7 +288,7 @@ def main():
         raise ValueError("Both TLS certificate and key are required")
     if not cert and host != "127.0.0.1" and os.environ.get("GIGASET_ALLOW_PLAINTEXT") != "1":
         raise ValueError("Non-loopback plaintext HTTP requires explicit opt-in")
-    with GigasetServer((host, port), directory, username, password, require_auth=required) as server:
+    with GigasetServer((host, port), directory, username, password, require_auth=required, managed_path=service_path()) as server:
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert, key)

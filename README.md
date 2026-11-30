@@ -82,3 +82,5 @@ The administration UI includes a local activity journal and a Directory clients 
 Optional Polycom local directory provisioning (VVX and SoundPoint IP450/IP650): see [Polycom provisioning](docs/polycom.md). This adapter is enabled by default and does not provide SIP or firmware provisioning. LDAP remains available with the optional ldap profile.
 
 Synology Container Manager users: see [named project migration](docs/docker.md#synology-container-manager-project) and [release notes](CHANGELOG.md). Administration password rotation is available as an explicit opt-in with a writable admin-only config mount.
+
+The optional [Secrets Management page](docs/secrets.md) centralizes administration password rotation, UniFi Talk service-account configuration and verification, and Polycom, Gigaset and optional LDAP authentication. It generates 30-character phone passwords in the browser, persists private per-service overrides and reloads them without a container restart. Deployment settings remain the fallback until an override is saved.

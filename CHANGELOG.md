@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.0-rc.2
+
+- Dedicated Secrets Management UI for administration, Talk, Polycom, Gigaset and optional LDAP.
+- Browser-generated 30-character hexadecimal passwords, explicit copy and reveal for new values only; SoundPoint-compatible validation.
+- Verified HTTPS Talk connection test and validated save, optional public CA PEM, automatic reload on the next synchronization with cache preservation.
+- Live Polycom Basic/Digest, Gigaset and LDAP credential updates; optional anonymous access requires explicit confirmation. LDAP bind changes invalidate the old authenticated connection on its next search.
+- Private per-service atomic files, separate read-only service mounts, explicit administrative opt-in, no Docker socket or new containers. Existing deployment credentials remain active until overridden.
+- Added synthetic HTTPS and Docker tests for the managed secrets workflow. Physical qualification remains pending.
+
 ## v0.2.0-rc.1
 
 - Four default Compose services: sync, admin, Gigaset and Polycom. LDAP remains available through the optional ldap profile.

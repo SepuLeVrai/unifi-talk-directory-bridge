@@ -15,6 +15,7 @@ from .scheduling import Plan, PlanStore, due_at, schedule_status
 from .activity import record
 from .cache import Cache, InvalidSnapshot
 from .talk import TalkClient, TalkError
+from .managed_secrets import read_settings, service_path
 
 LOG = logging.getLogger("bridge.sync")
 
@@ -151,17 +152,45 @@ class PlannedWorker:
             stop.wait(5)
 
 
-def build_runner(cache, schedule):
+class ReloadingTalkClient:
+    def __init__(self, path, timeout):
+        self.path = path
+        self.timeout = timeout
+        self.current = None
+        self.client = None
+
+    def contacts(self):
+        try:
+            settings = read_settings(self.path, "talk")
+            if self.client is None or settings != self.current:
+                if settings is None:
+                    client = legacy_talk_client(self.timeout)
+                else:
+                    client = TalkClient(settings["url"], settings["username"], settings["password"],
+                                        timeout=self.timeout, ca_data=settings["ca_pem"] or None)
+                self.client, self.current = client, settings
+        except (ValueError, OSError):
+            raise TalkError("Invalid managed Talk settings") from None
+        return self.client.contacts()
+
+
+def legacy_talk_client(timeout):
     password = Path(os.environ["TALK_PASSWORD_FILE"]).read_text(encoding="utf-8").rstrip("\r\n")
     if not password:
         raise ValueError("Empty UniFi service password")
-    timeout = int(os.environ.get("TALK_TIMEOUT_SECONDS", "15"))
-    if not 1 <= timeout <= 120:
-        raise ValueError("Invalid Talk request timeout")
-    client = TalkClient(
+    return TalkClient(
         os.environ["TALK_URL"], os.environ["TALK_USERNAME"], password,
         ca_file=os.environ.get("TALK_CA_FILE") or None, timeout=timeout,
     )
+
+
+
+def build_runner(cache, schedule):
+    timeout = int(os.environ.get("TALK_TIMEOUT_SECONDS", "15"))
+    if not 1 <= timeout <= 120:
+        raise ValueError("Invalid Talk request timeout")
+    path = service_path()
+    client = ReloadingTalkClient(path, timeout) if path else legacy_talk_client(timeout)
     return SyncRunner(client, cache, schedule,
                       allow_empty=os.environ.get("SYNC_ALLOW_EMPTY") == "1")
 

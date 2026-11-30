@@ -26,6 +26,10 @@ jobs:
             printf '%s' 'synthetic-compose-test-password' > "$root/config/$service/password"
             chmod 600 "$root/config/$service/password"
           done
+          for service in talk ldap gigaset polycom; do
+            mkdir -m 700 -p "$root/config/managed/$service"
+          done
+          chmod 700 "$root/config/managed"
           {
             echo "BRIDGE_DATA_DIR=$root/data"
             echo "BRIDGE_CONFIG_DIR=$root/config"
@@ -38,6 +42,8 @@ jobs:
             echo "ADMIN_ALLOW_PLAINTEXT=1"
             echo "ADMIN_PASSWORD_CHANGE=1"
             echo "ADMIN_CONFIG_MODE=rw"
+            echo "MANAGED_SECRETS=1"
+            echo "MANAGED_CONFIG_MODE=rw"
             echo "POLYCOM_ALLOW_PLAINTEXT=1"
           } > "$root/compose.env"
           export DIRECTORY_DB="$root/data/directory.sqlite"
@@ -100,6 +106,10 @@ jobs:
           rm "$RUNNER_TEMP/directory-smoke/config/ldap/password" "$RUNNER_TEMP/directory-smoke/config/gigaset/password"
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap up -d --no-build --wait --wait-timeout 120 ldap gigaset
           python -m tests.compose_smoke
+      - name: Exercise managed phone secrets without restarts
+        env:
+          SMOKE_PASSWORD: synthetic-compose-test-password
+        run: python -m tests.managed_secrets_smoke
       - name: Rotate admin password and verify persistence
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password

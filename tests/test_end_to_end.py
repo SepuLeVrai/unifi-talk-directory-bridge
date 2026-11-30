@@ -29,7 +29,7 @@ from bridge.directory import Directory
 from bridge.gigaset_service import GigasetServer
 from bridge.ldap_service import BASE_DN, BIND_DN
 from bridge.scheduling import Plan, PlanStore
-from bridge.sync import PlannedWorker, Schedule, SyncRunner
+from bridge.sync import PlannedWorker, Schedule, SyncRunner, ReloadingTalkClient
 from bridge.talk import TalkClient, TalkError
 
 PASSWORD = "synthetic-integration-secret"
@@ -248,6 +248,41 @@ class EndToEndTests(unittest.TestCase):
         with self.assertRaises(TalkError):
             self.client.contacts()
         self.assertEqual(self.upstream.other_requests, 0)
+
+    def test_managed_talk_verified_before_save_and_reloaded(self):
+        root = self.folder / "managed"
+        for service in ("talk", "polycom", "gigaset", "ldap"):
+            (root / service).mkdir(parents=True)
+        admin = self.start_tls_http(AdminServer(
+            ("127.0.0.1", 0), self.directory, self.store, self.runner.schedule,
+            "admin", PASSWORD.encode(), secrets_root=root))
+        form = {"csrf": admin.csrf, "service": "talk", "intent": "test",
+                "url": self.url, "username": "synthetic-service", "password": PASSWORD,
+                "ca_pem": Path(self.cert).read_text()}
+        path = root / "talk" / "settings.json"
+        def post(fields):
+            return self.http(admin, "/secrets/save", "admin", "POST", fields, tls=True)
+        self.assertEqual(post({**form, "ca_pem": ""})[0], 400)
+        self.assertFalse(path.exists())
+        self.assertEqual(post(form)[0], 200)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.cache.status()["contacts"], 0)
+        code, page = post({**form, "intent": "save"})
+        self.assertEqual(code, 200)
+        self.assertNotIn(PASSWORD.encode(), page)
+        previous = path.read_bytes()
+        self.assertEqual(post({**form, "intent": "save", "password": "incorrect"})[0], 400)
+        self.assertEqual(path.read_bytes(), previous)
+        self.assertEqual(post({**form, "intent": "save", "url": "http://localhost"})[0], 400)
+        self.assertEqual(path.read_bytes(), previous)
+        self.assertEqual(post({**form, "intent": "save", "password": "", "url": "https://other.example.test"})[0], 400)
+        runner = SyncRunner(ReloadingTalkClient(path, 5), self.cache)
+        self.assertTrue(runner.run_once())
+        self.assertEqual(self.cache.status()["contacts"], 1)
+        self.assertEqual(self.upstream.other_requests, 0)
+        path.write_text("invalid json")
+        self.assertFalse(runner.run_once())
+        self.assertEqual(self.cache.status()["contacts"], 1)
 
     def test_full_flow_and_continuity(self):
         admin = self.start_tls_http(AdminServer(

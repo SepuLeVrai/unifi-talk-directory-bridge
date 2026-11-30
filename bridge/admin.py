@@ -17,6 +17,10 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
 from .activity import recent, clients, set_alias
+from .managed_secrets import SERVICES, enabled as secrets_enabled, read_settings, write_settings, validate
+from .talk import TalkClient, TalkError
+from .cache import normalize_snapshot
+from .ldap_service import BIND_DN
 from .polycom import devices, device, save_device, render_directory, settings_xml, ExportError
 from .cache import Cache
 from .directory import Directory
@@ -25,7 +29,7 @@ from .sync import Schedule, snapshot_status
 from .vcard import export_vcf
 
 PAGE_SIZE = 50
-MAX_FORM = 16384
+MAX_FORM = 65536
 CSS = """
 :root{color-scheme:light dark;--bg:#f2f5fa;--surface:#fff;--text:#152238;--muted:#52647a;--border:#dce3ee;--accent:#175bc0;--on:#fff;--good:#137044;--warn:#9a5312}
 @media(prefers-color-scheme:dark){:root{--bg:#111827;--surface:#1b2638;--text:#e9eff9;--muted:#a9b8ce;--border:#34435a;--accent:#77aaff;--on:#10213a;--good:#6cdaa5;--warn:#ffc477}}
@@ -54,13 +58,14 @@ def e(value):
 
 def page(title, active, body, *, auto_refresh=False):
     links = [("/", "Dashboard"), ("/contacts", "Contacts"),
-             ("/synchronization", "Synchronization"), ("/clients", "Directory clients"), ("/polycom", "Polycom provisioning"), ("/activity", "Activity"), ("/about", "Settings / About")]
+             ("/synchronization", "Synchronization"), ("/clients", "Directory clients"), ("/polycom", "Polycom provisioning"), ("/activity", "Activity"), ("/secrets", "Secrets Management"), ("/about", "Settings / About")]
     nav = "".join('<a href="' + path + '"' + (' aria-current="page"' if path == active else "")
                   + ">" + label + "</a>" for path, label in links)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             "<title>" + e(title) + " | Directory Bridge</title><style>" + CSS + "</style>"
-            + ('<script src="/assets/activity.js" defer></script>' if auto_refresh else "") + "</head>"
+            + ('<script src="/assets/activity.js" defer></script>' if auto_refresh else "")
+            + ('<script src="/assets/secrets.js" defer></script>' if active in ("/secrets", "/about") else "") + "</head>"
             '<body><header><strong>UniFi Talk Directory Bridge</strong>'
             '<small>Read-only contact directory</small><nav>' + nav + "</nav></header>"
             "<main><h1>" + e(title) + "</h1>" + body
@@ -119,6 +124,46 @@ if (toggle) {
 """
 
 
+SECRETS_JS = b"""
+document.querySelectorAll('[data-generate]').forEach(button => {
+    button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.generate);
+        const random = new Uint8Array(15);
+        crypto.getRandomValues(random);
+        input.value = Array.from(random, n => n.toString(16).padStart(2, '0')).join('');
+        if (button.dataset.confirm) document.getElementById(button.dataset.confirm).value = input.value;
+        input.type = 'text';
+        input.focus();
+        input.select();
+    });
+});
+document.querySelectorAll('[data-copy]').forEach(button => {
+    button.addEventListener('click', async () => {
+        const input = document.getElementById(button.dataset.copy);
+        if (!input.value) return;
+        input.type = 'text';
+        input.focus();
+        input.select();
+        try {
+            if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(input.value);
+            else if (!document.execCommand('copy')) throw new Error('copy unavailable');
+            button.textContent = 'Copied';
+        } catch (_) {
+            button.textContent = 'Selected - press Ctrl+C';
+        }
+    });
+});
+document.querySelectorAll('[data-reveal]').forEach(button => {
+    button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.reveal);
+        input.type = input.type === 'password' ? 'text' : 'password';
+        input.focus();
+        if (input.type === 'text') input.select();
+    });
+});
+"""
+
+
 def live_controls():
     return '<label><input id="live-refresh" type="checkbox" checked> Auto refresh (5 seconds)</label><p class="muted">Times use your browser time zone when JavaScript is available.</p>'
 
@@ -146,7 +191,7 @@ class AdminServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, directory, store, schedule, username, password, *, password_file=None):
+    def __init__(self, address, directory, store, schedule, username, password, *, password_file=None, secrets_root=None):
         if not username or ":" in username or not password:
             raise ValueError("Dedicated administration credentials are required")
         self.directory = directory
@@ -156,6 +201,8 @@ class AdminServer(ThreadingHTTPServer):
         self.expected = username.encode("utf-8") + b":" + password
         self.password_file = Path(password_file) if password_file else None
         self.password_lock = threading.Lock()
+        self.secrets_root = Path(secrets_root) if secrets_root else None
+        self.secrets_lock = threading.Lock()
         self.csrf = secrets.token_urlsafe(32)
         super().__init__(address, AdminHandler)
 
@@ -213,6 +260,10 @@ class AdminHandler(BaseHTTPRequestHandler):
         pass
 
     def authorized(self):
+        with self.server.password_lock:
+            return self.authorized_unlocked()
+
+    def authorized_unlocked(self):
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "basic" or len(token) > 4096:
             return False
@@ -220,8 +271,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             supplied = base64.b64decode(token, validate=True)
         except (ValueError, binascii.Error):
             return False
-        with self.server.password_lock:
-            return hmac.compare_digest(supplied, self.server.expected)
+        return hmac.compare_digest(supplied, self.server.expected)
 
     def respond(self, status, body=b"", content_type="text/plain; charset=utf-8", headers=None):
         self.send_response(status)
@@ -277,6 +327,10 @@ class AdminHandler(BaseHTTPRequestHandler):
                 self.polycom_export(target.query)
             elif target.path == "/assets/activity.js":
                 self.respond(200, ACTIVITY_JS, "text/javascript; charset=utf-8")
+            elif target.path == "/secrets":
+                self.secrets_page()
+            elif target.path == "/assets/secrets.js":
+                self.respond(200, SECRETS_JS, "text/javascript; charset=utf-8")
             elif target.path == "/about":
                 self.about()
             elif target.path == "/export.vcf":
@@ -515,13 +569,8 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.respond(200, data, "application/xml; charset=utf-8",
                      {"Content-Disposition": 'attachment; filename="' + row["mac"] + suffix + '"'})
 
-    def about(self, error=None, status=200):
-        body = '<section class="panel"><h2>Runtime settings</h2><dl>'
-        body += detail("Telephone region", self.server.directory.region or "Not configured")
-        body += detail("Retry base (seconds)", self.server.schedule.interval)
-        body += detail("Retry cap (seconds)", self.server.schedule.max_retry)
-        body += '</dl><p>Connection settings and credentials are configured locally through environment variables and secret files. They are never shown here.</p></section>'
-        body += '<section class="panel"><h2>Administration password</h2>'
+    def admin_password_form(self, error=None):
+        body = '<section class="panel"><h2>Administration password</h2>'
         if error:
             body += '<p class="warning" role="alert">' + e(error) + '</p>'
         if self.server.password_file is None:
@@ -533,15 +582,124 @@ class AdminHandler(BaseHTTPRequestHandler):
                                                ("new", "New password", "new-password"),
                                                ("confirm", "Confirm new password", "new-password")):
                 body += '<label for="' + name + '">' + label + '</label><input id="' + name + '" name="' + name + '" type="password" required autocomplete="' + autocomplete + '">'
+            body += '<div class="row"><button type="button" data-generate="new" data-confirm="confirm">Generate password</button><button type="button" data-reveal="new">Show / hide new password</button><button type="button" data-copy="new">Copy new password</button></div>'
             body += '<p class="muted">Use a unique password of 12 to 128 characters. Use a trusted HTTPS connection.</p><button>Change password</button></form>'
         body += '</section>'
+        return body
+
+    def secrets_page(self, message=None, status=200):
+        body = '<p class="muted">Manage private credentials. Existing passwords are never displayed. Use trusted HTTPS for this page.</p>'
+        if message:
+            body += '<p class="' + ("warning" if status >= 400 else "good") + '" role="status">' + e(message) + '</p>'
+        body += self.admin_password_form()
+        if self.server.secrets_root is None:
+            body += '<section class="panel"><p>Service credential management is disabled by the deployment configuration.</p></section>'
+            self.html("Secrets Management", "/secrets", body, status=status)
+            return
+        defaults = {
+            "talk": ("UniFi Talk service account", os.environ.get("TALK_USERNAME", ""), True),
+            "polycom": ("Polycom provisioning", os.environ.get("POLYCOM_USERNAME", "polycom"), True),
+            "gigaset": ("Gigaset authentication", os.environ.get("GIGASET_USERNAME", "reader"), os.environ.get("GIGASET_AUTH_REQUIRED", "1") != "0"),
+            "ldap": ("LDAP authentication (optional service)", BIND_DN, os.environ.get("LDAP_AUTH_REQUIRED", "1") != "0"),
+        }
+        for service, (label, username, required) in defaults.items():
+            settings = read_settings(self.server.secrets_root / service / "settings.json", service)
+            body += '<section class="panel"><h2>' + e(label) + '</h2>'
+            body += '<p class="muted">' + ("Managed configuration" if settings is not None else "Using deployment configuration until saved") + '</p>'
+            body += '<form method="post" action="/secrets/save">' + csrf_field(self.server.csrf)
+            body += '<input type="hidden" name="service" value="' + service + '">'
+            if service == "talk":
+                url = settings["url"] if settings else os.environ.get("TALK_URL", "")
+                body += '<label for="talk-url">UniFi OS HTTPS origin</label><input id="talk-url" name="url" required maxlength="1024" value="' + e(url) + '">'
+            field = service + "-username"
+            body += '<label for="' + field + '">' + ("Bind DN" if service == "ldap" else "Username") + '</label><input id="' + field + '" name="username" required maxlength="256" value="' + e(settings["username"] if settings else username) + '">'
+            if service in ("gigaset", "ldap"):
+                current = settings["required"] if settings else required
+                body += '<label for="' + service + '-required">Authentication policy</label><select name="required" id="' + service + '-required"><option value="1"' + (" selected" if current else "") + '>Required</option><option value="0"' + ("" if current else " selected") + '>Anonymous (trusted network only)</option></select>'
+                body += '<label><input type="checkbox" name="allow_anonymous" value="1"> I understand anonymous clients can read all contacts.</label>'
+            pw_id = service + "-password"
+            body += '<label for="' + pw_id + '">New password</label><input id="' + pw_id + '" name="password" type="password" autocomplete="new-password" maxlength="' + ("30" if service == "polycom" else "512") + '">'
+            body += '<p class="muted">Leave blank to keep an existing managed password for the same account. First save or account change requires a new password if authentication is required.</p>'
+            if service != "talk":
+                body += '<div class="row"><button type="button" data-generate="' + pw_id + '">Generate password</button><button type="button" data-reveal="' + pw_id + '">Show / hide new password</button><button type="button" data-copy="' + pw_id + '">Copy new password</button></div>'
+            if service == "polycom":
+                body += '<p class="warning">SoundPoint compatible: 12-30 printable ASCII characters. Copy the new password before saving, then update every registered phone.</p>'
+            if service == "talk":
+                body += '<label for="talk-ca">Private CA certificate (optional public PEM)</label><textarea id="talk-ca" name="ca_pem" maxlength="16000" rows="4" placeholder="Leave blank to keep managed CA or use system trust"></textarea>'
+                body += '<label><input type="checkbox" name="clear_ca" value="1"> Use system trust only</label>'
+                body += '<p class="muted">Test and save verify TLS and read the contacts endpoint without changing the local snapshot. Enter the new password when changing the origin.</p>'
+                body += '<button name="intent" value="test">Test connection</button> '
+            body += '<button name="intent" value="save">Save configuration</button></form></section>'
+        self.html("Secrets Management", "/secrets", body, status=status)
+
+    def update_secret(self, one, params):
+        if self.server.secrets_root is None:
+            raise ValueError("Secret management disabled")
+        service = one("service")
+        if service not in SERVICES:
+            raise ValueError("Invalid service")
+        intent = one("intent")
+        if intent not in ("save", "test") or (intent == "test" and service != "talk"):
+            raise ValueError("Invalid intent")
+        path = self.server.secrets_root / service / "settings.json"
+        with self.server.secrets_lock:
+            previous = read_settings(path, service)
+            username, password = one("username"), one("password")
+            value = {"username": username, "password": password}
+            same = previous is not None and previous["username"] == username
+            if service == "talk":
+                url = one("url").rstrip("/")
+                same = same and previous["url"].rstrip("/") == url
+                ca = one("ca_pem").strip()
+                if "clear_ca" in params:
+                    ca = ""
+                elif not ca and previous is not None:
+                    ca = previous["ca_pem"]
+                value.update(url=url, ca_pem=ca)
+            elif service in ("gigaset", "ldap"):
+                policy = one("required")
+                if policy not in ("0", "1"):
+                    raise ValueError("Invalid authentication policy")
+                value["required"] = policy == "1"
+                if not value["required"]:
+                    if one("allow_anonymous") != "1":
+                        raise ValueError("Anonymous confirmation required")
+                    value["password"] = ""
+            if value.get("required", True) and not password and same:
+                value["password"] = previous["password"]
+            validate(service, value)
+            if service == "talk":
+                try:
+                    client = TalkClient(value["url"], username, value["password"],
+                                        timeout=10, ca_data=value["ca_pem"] or None)
+                    normalize_snapshot(client.contacts())
+                except (TalkError, ValueError, OSError):
+                    raise ValueError("Talk connection failed") from None
+                if intent == "test":
+                    return "Talk connection verified. Nothing saved."
+            # Recheck authentication after a potentially slow connection test.
+            with self.server.password_lock:
+                if not self.authorized_unlocked():
+                    raise ValueError("Administration credentials changed")
+                write_settings(path, service, value)
+        return "Configuration saved. Service uses it on its next request or synchronization."
+
+    def about(self, error=None, status=200):
+        body = '<section class="panel"><h2>Runtime settings</h2><dl>'
+        body += detail("Telephone region", self.server.directory.region or "Not configured")
+        body += detail("Retry base (seconds)", self.server.schedule.interval)
+        body += detail("Retry cap (seconds)", self.server.schedule.max_retry)
+        body += '</dl><p>Connection settings and credentials are configured locally through environment variables and secret files. They are never shown here.</p></section>'
+        body += '<p><a href="/secrets">Open Secrets Management</a></p>'
+        # Keep the existing administration form here for backwards compatibility.
+        body += self.admin_password_form(error)
         body += '<section class="panel"><h2>About</h2><p>Release candidate · MIT license</p><p><a href="https://github.com/SepuLeVrai/unifi-talk-directory-bridge" rel="noreferrer">Project repository</a></p><p>Not affiliated with Ubiquiti, Poly or Gigaset.</p></section>'
         self.html("Settings / About", "/about", body, status=status)
 
     def do_POST(self):
         if not self.authenticate():
             return
-        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save", "/admin/password"):
+        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save", "/admin/password", "/secrets/save"):
             self.respond(404, b"Not found")
             return
         try:
@@ -562,9 +720,13 @@ class AdminHandler(BaseHTTPRequestHandler):
             if not hmac.compare_digest(token.encode("utf-8"), self.server.csrf.encode("utf-8")):
                 self.respond(403, b"Invalid request token")
                 return
+            if self.path == "/secrets/save":
+                message = self.update_secret(one, params)
+                self.secrets_page(message)
+                return
             if self.path == "/admin/password":
                 self.server.change_password(one("current"), one("new"), one("confirm"))
-                self.respond(303, headers={"Location": "/about"})
+                self.respond(303, headers={"Location": "/secrets"})
                 return
             if self.path == "/sync/request":
                 self.server.store.request_manual()
@@ -592,7 +754,9 @@ class AdminHandler(BaseHTTPRequestHandler):
                 location = "/synchronization?saved=1"
             self.respond(303, headers={"Location": location})
         except (ValueError, UnicodeError, OverflowError):
-            if self.path == "/admin/password":
+            if self.path == "/secrets/save":
+                self.secrets_page("Configuration rejected. Verify credentials, policy, permissions and TLS trust. Existing configuration was not changed.", status=400)
+            elif self.path == "/admin/password":
                 self.about(error="Password change rejected. Verify the current password, length and confirmation.", status=400)
             elif self.path == "/polycom/save":
                 self.polycom_edit(error="Invalid phone settings. Verify MAC, name, profile, capacity and polling interval.", status=400)
@@ -624,7 +788,8 @@ def main():
     if not cert and host != "127.0.0.1" and os.environ.get("ADMIN_ALLOW_PLAINTEXT") != "1":
         raise ValueError("Non-loopback plaintext administration requires explicit opt-in")
     with AdminServer((host, port), directory, PlanStore(cache, default), schedule,
-                     os.environ["ADMIN_USERNAME"], password, password_file=writable_password) as server:
+                     os.environ["ADMIN_USERNAME"], password, password_file=writable_password,
+                     secrets_root=Path("/run/managed") if secrets_enabled() else None) as server:
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert, key)
