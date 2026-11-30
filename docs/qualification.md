@@ -25,7 +25,7 @@ The end-to-end tests require OpenSSL to generate a temporary self-signed test ce
 
 ## Remaining limitations
 
-The revised four-service Synology project and administration password change/reveal have been confirmed by the deployment operator. Remaining physical Polycom checks and unattended polling must be completed before a stable release. Older firmware may not support the same TLS versions, authentication behavior, LDAP controls or multi-value number display. Do not modify an existing telephone's SIP configuration to qualify the directory.
+The revised four-service Synology project and administration password change/reveal have been confirmed by the deployment operator. Remaining physical Polycom checks and unattended polling are still open. The project owner approved the v1.0.0 general release with these limitations explicitly documented; this does not convert pending hardware checks into passes. Older firmware may not support the same TLS versions, authentication behavior, LDAP controls or multi-value number display. Do not modify an existing telephone's SIP configuration to qualify the directory.
 
 A structurally valid but incomplete nonempty upstream contact list cannot be distinguished reliably from legitimate deletions. Back up the private cache and never publish real contact payloads, secrets, configuration exports or logs containing personal information.
 
@@ -42,7 +42,7 @@ These are operator-reported results from one real installation, not claims of un
 | Polycom provisioning after soft reset | PASS (operator confirmed) |
 | Polycom unattended relative polling (24 hours) | PENDING |
 
-## Observed hardware qualification (release candidate)
+## Observed hardware qualification (carried forward to v1.0.0)
 
 | Device | Observed server-side result | Pending |
 | --- | --- | --- |
@@ -56,3 +56,7 @@ No live contact values, private addresses or device identifiers are published. S
 RC2 additionally requires authenticated and CSRF-protected secret changes, rejected invalid credentials and TLS origins, preservation of the active Talk settings and cache on failure, hot rotation of phone Basic/Digest credentials, authenticated/anonymous Gigaset and LDAP transitions, and rejection of old LDAP credentials on subsequent searches. The revised deployment and WebUI have been tested on the actual NAS as recorded above; the automated tests cover additional protocol and failure cases.
 
 RC3 adds reveal endpoint tests (authentication, CSRF, fresh reauthentication, no-store, anonymous and missing credentials, rate limiting, opt-out), synthetic migration tests and Docker reveal of a managed Polycom credential. The NAS migration and WebUI secret reveal have been confirmed by the operator. Exact browser timeout behavior has not been separately measured in that deployment.
+
+## v1.0.0 release decision
+
+The project owner authorized general release before the outstanding physical Polycom tests. The release includes the same functional implementation as RC3/RC4, with documentation and the About label updated. Unit and Docker integration checks remain required for the exact release commit. Hardware findings are recorded separately and any necessary corrections will be delivered in a patch release. No additional device test is implied by the version number.

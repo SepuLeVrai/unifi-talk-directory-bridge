@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.0
+
+- First general release of UniFi Talk Directory Bridge, promoted from the RC3/RC4 implementation with the project owner's approval.
+- Four-service Docker Compose deployment, with LDAP available as an optional fifth service. Synology Container Manager migration, persistent SQLite data, manual Talk synchronization and WebUI password management have been confirmed in an actual deployment.
+- Polycom VVX 500 and SoundPoint IP450 directory-only provisioning, HTTP Basic/Digest authentication and configurable polling. Both devices have successfully transferred their directories, including after a soft reset.
+- Gigaset C530 IP reverse lookup and caller-name display confirmed in the tested local HTTP deployment.
+- Centralized Secrets Management with password generation, rotation, validated Talk connection settings and optional reauthenticated secret reveal.
+- French configuration and operations white paper included as Markdown and PDF, updated for v1.0.0.
+- Known pending hardware checks: Polycom local directory search and dialing, incoming caller-name display and unattended 24-hour polling. IP650 and other untested firmware/client modes are not certified. These limitations are explicitly retained in the qualification matrix; fixes, if needed, will follow in a patch release.
+- No functional runtime changes from RC4. The About version label and documentation have been updated.
+
 ## v0.2.0-rc.4
 
 - Documentation-only release: French configuration and operations white paper, with Markdown source and a printable PDF edition attached to the GitHub release. Covers first deployment, Synology migration, credential management, all supported adapters, troubleshooting and rollback.

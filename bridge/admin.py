@@ -801,7 +801,7 @@ class AdminHandler(BaseHTTPRequestHandler):
         body += '<p><a href="/secrets">Open Secrets Management</a></p>'
         # Keep the existing administration form here for backwards compatibility.
         body += self.admin_password_form(error)
-        body += '<section class="panel"><h2>About</h2><p>Release candidate · MIT license</p><p><a href="https://github.com/SepuLeVrai/unifi-talk-directory-bridge" rel="noreferrer">Project repository</a></p><p>Not affiliated with Ubiquiti, Poly or Gigaset.</p></section>'
+        body += '<section class="panel"><h2>About</h2><p>v1.0.0 · MIT license</p><p><a href="https://github.com/SepuLeVrai/unifi-talk-directory-bridge" rel="noreferrer">Project repository</a></p><p>Not affiliated with Ubiquiti, Poly or Gigaset.</p></section>'
         self.html("Settings / About", "/about", body, status=status)
 
     def do_POST(self):

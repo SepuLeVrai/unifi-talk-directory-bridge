@@ -1,4 +1,4 @@
-# Administration UI (development preview)
+# Administration UI
 
 The administration service is separate from the phone-facing directory listeners. It serves responsive HTML and CSS locally, with automatic light/dark appearance based on browser preferences. No CDN or JavaScript framework is required.
 

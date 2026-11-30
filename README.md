@@ -2,11 +2,11 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** release candidate (v0.2.0-rc.4, documentation release). The four-service Synology Container Manager migration, manual Talk synchronization, administration password change, secret reveal and Gigaset C530 IP caller-name display have been confirmed by the deployment operator. Polycom VVX 500 and SoundPoint IP450 have successfully downloaded their directories, including after a phone restart. Local directory search, incoming caller-name display and unattended periodic polling on both Polycom models remain open. See the [qualification matrix](docs/qualification.md).
+**Development status:** v1.0.0 (first general release). The four-service Synology Container Manager migration, manual Talk synchronization, administration password change, secret reveal and Gigaset C530 IP caller-name display have been confirmed by the deployment operator. Polycom VVX 500 and SoundPoint IP450 have successfully downloaded their directories, including after a phone restart. Local directory search, incoming caller-name display and unattended periodic polling on both Polycom models remain open. See the [qualification matrix](docs/qualification.md).
 
 ## Configuration white paper
 
-The [French configuration and operations white paper](docs/WHITEPAPER.fr.md) is a complete deployment guide for new installations and migrations, including Synology Container Manager, WebUI secrets, Polycom and Gigaset, optional LDAP, troubleshooting and acceptance tests. The RC4 release includes the source Markdown and a PDF edition.
+The [French configuration and operations white paper](docs/WHITEPAPER.fr.md) is a complete deployment guide for new installations and migrations, including Synology Container Manager, WebUI secrets, Polycom and Gigaset, optional LDAP, troubleshooting and acceptance tests. The [v1.0.0 release](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/releases/tag/v1.0.0) includes the source Markdown and a PDF edition.
 
 ## Intended architecture
 
@@ -56,19 +56,19 @@ The protocol-independent `bridge.directory.Directory(cache, region=None)` reads 
 
 See [LDAP setup and Polycom configuration notes](docs/ldap.md). The adapter supports authenticated LDAPv3 search, multiple telephone numbers and optional implicit TLS. Hardware interoperability is not yet confirmed.
 
-## Gigaset development preview
+## Gigaset adapter
 
 See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides authenticated HTTP/XML directory search and exact reverse lookup using the shared cache. C530 IP reverse lookup and caller-name display on both handsets have been confirmed by the deployment operator in a trusted local HTTP deployment; other modes remain unqualified.
 
-## Administration development preview
+## Administration
 
 Run `python -m bridge.admin` (default loopback port 8081) for the authenticated dashboard, searchable contacts, manual synchronization, editable schedule, bounded local diagnostic activity and vCard export. See [administration setup](docs/admin.md). The web service shares the local SQLite cache and never edits Talk contacts.
 
-## Docker Compose development preview
+## Docker Compose deployment
 
 See [Docker deployment and security settings](docs/docker.md) for the shared image, four default services (sync, admin, Gigaset and Polycom), optional LDAP, persistent data and isolated credentials. Build with `docker compose build sync` and start with `docker compose up -d --no-build` after preparing private configuration. The default host bindings are loopback only; TLS or explicit plaintext opt-in is required. LDAP and Gigaset authentication is enabled by default and can be independently disabled for restricted trusted networks. Admin and Talk authentication remain mandatory. See the [qualification matrix](docs/qualification.md) for observed hardware behavior and outstanding checks.
 
-The Talk contacts endpoint is an unofficial interface and may change with software updates. Client protocol behavior and actual hardware compatibility must be tested before a stable release. If a future update changes the response, the bridge should preserve its last valid snapshot rather than publish a partial or invalid directory.
+The Talk contacts endpoint is an unofficial interface and may change with software updates. Client protocol behavior and actual hardware compatibility must be verified for each deployment; see the qualification matrix for known pending checks. If a future update changes the response, the bridge should preserve its last valid snapshot rather than publish a partial or invalid directory.
 
 ## References
 

@@ -2,7 +2,7 @@
 
 **Livre blanc de configuration et d'exploitation**
 
-Version de référence : v0.2.0-rc.4 | 30 novembre 2026  
+Version de référence : v1.0.0 | 30 novembre 2026  
 Projet communautaire, licence MIT | Auteur du projet : SepuLeVrai
 
 ## Résumé exécutif
@@ -11,7 +11,7 @@ UniFi Talk Directory Bridge rend accessible l'annuaire centralisé d'UniFi Talk 
 
 Le déploiement standard est un seul projet Docker Compose composé de quatre services. La gestion quotidienne des contacts, de la synchronisation, des équipements Polycom et des identifiants s'effectue depuis une interface Web locale. Un cinquième service LDAP reste optionnel.
 
-Ce document couvre l'installation initiale, la migration d'une installation existante, la configuration des terminaux, les opérations courantes, les incidents et la recette. Il décrit une release candidate, pas une certification universelle. Tous les noms d'hôtes, adresses et identifiants présentés sont fictifs ou réservés à la documentation. Aucun secret réel ni export de contacts n'est fourni.
+Ce document couvre l'installation initiale, la migration d'une installation existante, la configuration des terminaux, les opérations courantes, les incidents et la recette. Il décrit la première version publique v1.0.0, pas une certification universelle. Les vérifications matérielles encore ouvertes sont détaillées au chapitre 10. Tous les noms d'hôtes, adresses et identifiants présentés sont fictifs ou réservés à la documentation. Aucun secret réel ni export de contacts n'est fourni.
 
 ## 1. Architecture et principes
 
@@ -77,7 +77,7 @@ Le profil de référence de ce guide utilise HTTP sur un réseau local explicite
 Télécharger les sources de la version choisie depuis la page Releases du projet, et les extraire dans un dossier de projet. Pour une installation CLI avec Git :
 
 ```sh
-git clone --branch v0.2.0-rc.4 \
+git clone --branch v1.0.0 \
   https://github.com/SepuLeVrai/unifi-talk-directory-bridge.git
 cd unifi-talk-directory-bridge
 cp .env.example .env
@@ -451,18 +451,18 @@ L'IP source observée dans Activity peut être celle de la passerelle Docker à 
 | Polycom, polling périodique sans intervention | À valider |
 | IP650 | Profil prévu, matériel non testé |
 
-Pour une recette de site, vérifier aussi la recherche manuelle Gigaset, les formats de numéros sur tous les trunks, les appels sortants depuis l'annuaire, les contacts multiples, l'intégrité de SIP après provisioning et le redémarrage du projet. Les CI vérifient les mécanismes logiciels ; elles ne reproduisent pas toutes les particularités des firmwares réels. La version stable doit attendre les résultats physiques restants.
+Pour une recette de site, vérifier aussi la recherche manuelle Gigaset, les formats de numéros sur tous les trunks, les appels sortants depuis l'annuaire, les contacts multiples, l'intégrité de SIP après provisioning et le redémarrage du projet. Les CI vérifient les mécanismes logiciels ; elles ne reproduisent pas toutes les particularités des firmwares réels. La v1.0.0 est publiée avec ces vérifications explicitement ouvertes ; les éventuels correctifs seront livrés dans une version de maintenance.
 
 ## 11. Documents de référence
 
 Les détails techniques et les mises à jour sont maintenus dans le dépôt :
 
-- [Déploiement Docker et Synology](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v0.2.0-rc.4/docs/docker.md)
-- [Gestion des secrets](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v0.2.0-rc.4/docs/secrets.md)
-- [Polycom](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v0.2.0-rc.4/docs/polycom.md)
-- [Gigaset](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v0.2.0-rc.4/docs/gigaset.md)
-- [LDAP](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v0.2.0-rc.4/docs/ldap.md)
-- [Qualification et limites](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v0.2.0-rc.4/docs/qualification.md)
+- [Déploiement Docker et Synology](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v1.0.0/docs/docker.md)
+- [Gestion des secrets](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v1.0.0/docs/secrets.md)
+- [Polycom](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v1.0.0/docs/polycom.md)
+- [Gigaset](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v1.0.0/docs/gigaset.md)
+- [LDAP](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v1.0.0/docs/ldap.md)
+- [Qualification et limites](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/blob/v1.0.0/docs/qualification.md)
 - [Releases et code source](https://github.com/SepuLeVrai/unifi-talk-directory-bridge/releases)
 
 Projet indépendant, non affilié à Ubiquiti, HP Poly ou Gigaset. Les marques appartiennent à leurs titulaires. Les configurations de production, contacts et secrets ne doivent jamais être publiés dans les issues GitHub.

@@ -1,4 +1,4 @@
-@page { size: A4; margin: 20mm 17mm 19mm; @bottom-left { content: "UniFi Talk Directory Bridge | v0.2.0-rc.4"; font-size: 8pt; color: #64748b; } @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #64748b; } }
+@page { size: A4; margin: 20mm 17mm 19mm; @bottom-left { content: "UniFi Talk Directory Bridge | v1.0.0"; font-size: 8pt; color: #64748b; } @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #64748b; } }
 html { font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #172436; }
 body { margin: 0; padding: 0; max-width: none; line-height: 1.45; }
 h1 { font-size: 29pt; line-height: 1.14; color: #12355b; margin: 0 0 16pt; border-bottom: 3pt solid #256b90; padding-bottom: 13pt; }

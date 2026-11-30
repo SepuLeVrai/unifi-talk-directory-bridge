@@ -1,4 +1,4 @@
-# Polycom local directory provisioning (preview)
+# Polycom local directory provisioning
 
 The optional adapter serves a read-only contact directory to a registered MAC address. VVX 500 and SoundPoint IP450/IP650 share the XML format; the two SoundPoint models share a profile. Server-side transfers have been observed on VVX 500 (5.9.8.5760) and SoundPoint IP450 (4.0.15.1047); the operator also confirmed successful provisioning after a phone soft reset. Phone-side contact installation/search, incoming caller-name matching and unattended periodic polling remain to be verified. The adapter does not provide SIP account configuration, firmware, local override uploads or a general-purpose provisioning server.
 

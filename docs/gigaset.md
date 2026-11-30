@@ -1,4 +1,4 @@
-# Gigaset online directory adapter (development preview)
+# Gigaset online directory adapter
 
 This service implements the custom-provider HTTP/XML protocol used by Gigaset IP base stations. It reads only the local SQLite contact snapshot; it does not contact any public phonebook service.
 

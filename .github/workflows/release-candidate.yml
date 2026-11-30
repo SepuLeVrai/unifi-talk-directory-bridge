@@ -1,4 +1,4 @@
-name: Publish v0.2.0 release candidate
+name: Publish v1.0.0 release
 on:
   workflow_run:
     workflows: ["Unit tests", "Docker integration"]
@@ -8,7 +8,7 @@ permissions:
   contents: write
   actions: read
 concurrency:
-  group: release-v0.2.0-rc.4
+  group: release-v1.0.0
   cancel-in-progress: false
 jobs:
   publish:
@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          tag=v0.2.0-rc.4
+          tag=v1.0.0
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$SHA" || exit 0
           runs="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&per_page=100")"
@@ -34,8 +34,8 @@ jobs:
             fi
           done
           gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$SHA" --jq .content | base64 -d > notes.md
-          grep -q '^## v0.2.0-rc.4$' notes.md
-          awk '/^## v0.2.0-rc.4$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
+          grep -q '^## v1.0.0$' notes.md
+          awk '/^## v1.0.0$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
           # Generate release documents from the exact qualified source, not a moving branch.
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends pandoc weasyprint poppler-utils fonts-dejavu-core
@@ -58,5 +58,5 @@ jobs:
           test -s preview/page-01.png || test -s preview/page-1.png
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$SHA" || exit 0
           gh release create "$tag" "$md#Livre blanc de configuration (Markdown)" \
-            "$pdf#Livre blanc de configuration (PDF)" --target "$SHA" --prerelease \
-            --title "v0.2.0-rc.4 - Configuration white paper" --notes-file release-notes.md
+            "$pdf#Livre blanc de configuration (PDF)" --target "$SHA" --latest \
+            --title "v1.0.0 - UniFi Talk Directory Bridge" --notes-file release-notes.md

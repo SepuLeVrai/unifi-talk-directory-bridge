@@ -1,4 +1,4 @@
-# Docker Compose deployment (development preview)
+# Docker Compose deployment
 
 The Compose project uses one local image and four default services: synchronization, Gigaset HTTP/XML, Polycom provisioning and administration. LDAP remains available as an optional profile. They share a private SQLite database. Only listeners publish host ports. Each service receives a separate configuration directory, read-only by default; the original console password file is available only to the sync container. With explicit opt-in, the admin service can also manage private per-service override files; only admin's own config and the managed settings mount need write access.
 
@@ -58,7 +58,7 @@ docker compose up -d --no-build
 
 Before updates, stop the project and back up the private data directory and configuration securely. A stopped SQLite database can be copied consistently, including any journal files. Do not commit backups or private configuration. The cache and plan survive container replacement and `docker compose down` because they live in the host data directory.
 
-This is a release candidate, not a stable hardware-qualified release. Verify permissions, TLS, ports, network reachability and actual phone behavior before using it in production.
+The v1.0.0 general release is not a universal hardware certification; check the qualification matrix for pending device checks. Verify permissions, TLS, ports, network reachability and actual phone behavior before using it in production.
 
 ## Optional LDAP
 
