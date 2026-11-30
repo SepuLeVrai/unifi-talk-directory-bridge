@@ -34,8 +34,6 @@ jobs:
             fi
           done
           gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$SHA" --jq .content | base64 -d > notes.md
-          grep -q '^## v0.2.0-rc.2
-          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.2" --notes-file release-notes.md
- notes.md
+          grep -q '^## v0.2.0-rc.2$' notes.md
           awk '/^## v0.2.0-rc.2$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
-          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.2" --notes-file notes.md
+          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.2" --notes-file release-notes.md
