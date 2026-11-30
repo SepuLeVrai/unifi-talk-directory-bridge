@@ -2,7 +2,7 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** initial synchronization foundation. LDAP, the Gigaset online directory adapter, the administration UI and a production Docker deployment are not implemented or hardware-qualified yet.
+**Development status:** initial synchronization and shared directory query foundation. LDAP, the Gigaset online directory adapter, the administration UI and a production Docker deployment are not implemented or hardware-qualified yet.
 
 ## Intended architecture
 
@@ -17,9 +17,10 @@ UniFi Talk (authoritative contacts) -> HTTPS session -> local SQLite snapshot ->
 
 ## Current foundation
 
-Python 3.12+, standard library only. Run the unit tests with:
+Python 3.12+. Install the pinned dependency and run the unit tests with:
 
 ```sh
+python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
@@ -39,12 +40,15 @@ python -m bridge
 
 This command is not yet a complete directory service. Do not expose the SQLite file or credentials to clients. Keep runtime files and configuration outside version control.
 
+## Shared directory query layer
+
+The protocol-independent `bridge.directory.Directory(cache, region=None)` reads a consistent cached snapshot and supports accent-insensitive name/organization/title search, number prefix lookup, stable ordering and pagination. The optional region is an ISO 3166-1 alpha-2 code (for example `US`); without a region, ambiguous national numbers are not converted. International numbers are normalized using [python-phonenumbers](https://pypi.org/project/phonenumbers/), while the original values and labels remain available. Unknown dial strings and extensions are preserved rather than silently rewritten. Normalization is not a guarantee that a number is assigned or callable. No default country is hard-coded.
+
 ## Planned V1
 
 - Scheduled synchronization (configurable, default five minutes), bounded retry and stale-cache status.
 - Read-only LDAP adapter with Polycom SoundPoint IP and VVX configuration examples.
 - Gigaset online directory adapter compatible with custom providers.
-- Multi-number contacts, configurable international normalization, name/number lookup.
 - Authenticated administration UI, manual synchronization and vCard export.
 - Docker Compose deployment, health checks, tests with synthetic fixtures and hardware qualification.
 
