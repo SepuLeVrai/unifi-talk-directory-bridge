@@ -7,10 +7,11 @@ import socket
 import time
 import ipaddress
 import sqlite3
+import re
 
 MAX_EVENTS = 1000
 ACTIONS = {"ldap": {"bind", "search", "discovery", "connection"}, "gigaset": {"search", "write", "connection"},
-           "sync": {"refresh", "scheduled", "manual"}}
+           "sync": {"refresh", "scheduled", "manual"}, "polycom": {"download", "config", "write"}}
 OUTCOMES = {"started", "success", "failure", "denied", "limited"}
 REASONS = {"upstream", "invalid_snapshot", "storage", "unexpected"}
 QUERY_KINDS = {"name", "number", "mixed", "browse", "other"}
@@ -18,8 +19,10 @@ CLIENT_SERVICES = {"ldap", "gigaset"}
 MAX_ALIASES = 256
 
 
-def record(cache, service, action, outcome, *, source=None, code=None, count=None, reason=None, query_kind=None):
+def record(cache, service, action, outcome, *, source=None, code=None, count=None, reason=None, query_kind=None, device_mac=None):
     if action not in ACTIONS.get(service, ()) or outcome not in OUTCOMES:
+        return False
+    if device_mac is not None and (service != "polycom" or not re.fullmatch(r"[0-9a-f]{12}", device_mac)):
         return False
     if query_kind is not None and (action != "search" or service not in CLIENT_SERVICES or query_kind not in QUERY_KINDS):
         return False
@@ -39,10 +42,10 @@ def record(cache, service, action, outcome, *, source=None, code=None, count=Non
         with closing(cache.connect()) as db, db:
             db.execute("PRAGMA busy_timeout=100")
             db.execute("""INSERT INTO activity
-                          (timestamp,service,action,outcome,source,code,result_count,reason,query_kind)
-                          VALUES (?,?,?,?,?,?,?,?,?)""",
+                          (timestamp,service,action,outcome,source,code,result_count,reason,query_kind,device_mac)
+                          VALUES (?,?,?,?,?,?,?,?,?,?)""",
                        (datetime.now(timezone.utc).isoformat(), service, action,
-                        outcome, source, code, count, reason, query_kind))
+                        outcome, source, code, count, reason, query_kind, device_mac))
             db.execute("""DELETE FROM activity WHERE id <= COALESCE(
                           (SELECT id FROM activity ORDER BY id DESC LIMIT 1 OFFSET ?),0)""",
                        (MAX_EVENTS,))

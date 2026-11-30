@@ -78,3 +78,5 @@ Only fictional examples and synthetic test data belong in this repository. Never
 Unofficial community project, not affiliated with Ubiquiti, Poly or Gigaset.
 
 The administration UI includes a local activity journal and a Directory clients view for observing directory requests by source address, assigning device labels and distinguishing name and number searches. See [Administration UI](docs/admin.md) for retention and network-observation limits.
+
+Optional Polycom local directory provisioning (VVX and SoundPoint IP450/IP650): see [Polycom provisioning](docs/polycom.md). This adapter is disabled by default and does not provide SIP or firmware provisioning.

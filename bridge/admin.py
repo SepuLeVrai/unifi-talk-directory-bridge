@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
 from .activity import recent, clients, set_alias
+from .polycom import devices, device, save_device, render_directory, settings_xml, ExportError
 from .cache import Cache
 from .directory import Directory
 from .scheduling import Plan, PlanStore, schedule_status
@@ -51,7 +52,7 @@ def e(value):
 
 def page(title, active, body, *, auto_refresh=False):
     links = [("/", "Dashboard"), ("/contacts", "Contacts"),
-             ("/synchronization", "Synchronization"), ("/clients", "Directory clients"), ("/activity", "Activity"), ("/about", "Settings / About")]
+             ("/synchronization", "Synchronization"), ("/clients", "Directory clients"), ("/polycom", "Polycom provisioning"), ("/activity", "Activity"), ("/about", "Settings / About")]
     nav = "".join('<a href="' + path + '"' + (' aria-current="page"' if path == active else "")
                   + ">" + label + "</a>" for path, label in links)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
@@ -230,6 +231,12 @@ class AdminHandler(BaseHTTPRequestHandler):
                 self.client_list()
             elif target.path == "/clients/edit":
                 self.client_edit(target.query)
+            elif target.path == "/polycom":
+                self.polycom_list()
+            elif target.path == "/polycom/edit":
+                self.polycom_edit(target.query)
+            elif target.path == "/polycom/export":
+                self.polycom_export(target.query)
             elif target.path == "/assets/activity.js":
                 self.respond(200, ACTIVITY_JS, "text/javascript; charset=utf-8")
             elif target.path == "/about":
@@ -323,28 +330,28 @@ class AdminHandler(BaseHTTPRequestHandler):
     def activity(self, query=""):
         params = parse_qs(query, max_num_fields=4)
         service = params.get("service", ["all"])[0]
-        if service not in ("all", "sync", "ldap", "gigaset"):
+        if service not in ("all", "sync", "ldap", "gigaset", "polycom"):
             raise ValueError("Invalid service")
         zone = self.server.store.get()[0].timezone
         source = params.get("source", [""])[0]
         body = '<section class="panel"><form class="row" method="get" action="/activity"><label for="service">Service</label><select name="service" id="service">'
-        for value, label in (("all", "All services"), ("sync", "Talk synchronization"), ("ldap", "LDAP"), ("gigaset", "Gigaset")):
+        for value, label in (("all", "All services"), ("sync", "Talk synchronization"), ("ldap", "LDAP"), ("gigaset", "Gigaset"), ("polycom", "Polycom")):
             body += '<option value="' + value + '"' + (" selected" if value == service else "") + ">" + label + "</option>"
         body += '</select><label for="source">Source IP</label><input id="source" name="source" maxlength="64" value="' + e(source) + '"><button>Filter / Refresh</button></form>'
         body += live_controls()
         body += '<p class="muted">Most recent 100 matching events. No search text, contact payloads or credentials are recorded. Loopback and configured dashboard probes are excluded from connection events.</p>'
-        body += '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Service</th><th>Source IP</th><th>Operation</th><th>Search type</th><th>Result</th><th>Code</th><th>Records</th></tr></thead><tbody>'
+        body += '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Service</th><th>Source IP</th><th>Device MAC</th><th>Operation</th><th>Search type</th><th>Result</th><th>Code</th><th>Records</th></tr></thead><tbody>'
         rows = recent(self.server.directory.cache, service=service, source=source or None)
         for event in rows:
             result = event["outcome"] + (" (" + event["reason"] + ")" if event["reason"] else "")
             style = "good" if event["outcome"] == "success" else "warning" if event["outcome"] in ("failure", "denied", "limited") else ""
-            values = [event["service"], event["source"], event["action"], event["query_kind"]]
+            values = [event["service"], event["source"], event["device_mac"], event["action"], event["query_kind"]]
             body += "<tr><td>" + activity_time(event["timestamp"], zone) + "</td>"
             body += "".join("<td>" + e(v if v is not None else "-") + "</td>" for v in values)
             body += '<td class="' + style + '">' + e(result) + "</td>"
             body += "".join("<td>" + e(v if v is not None else "-") + "</td>" for v in (event["code"], event["result_count"])) + "</tr>"
         if not rows:
-            body += '<tr><td colspan="8">No recorded events.</td></tr>'
+            body += '<tr><td colspan="9">No recorded events.</td></tr>'
         self.html("Activity", "/activity", body + "</tbody></table></div></section>", auto_refresh=True)
 
     def client_list(self):
@@ -390,6 +397,85 @@ class AdminHandler(BaseHTTPRequestHandler):
         body += '<p class="muted">Leave the name empty to remove a label. Labels are local and do not change phone settings.</p><button>Save label</button> <a href="/clients">Cancel</a></form></section>'
         self.html("Client label", "/clients", body, status)
 
+    def polycom_list(self):
+        rows = devices(self.server.directory.cache)
+        zone = self.server.store.get()[0].timezone
+        body = '<section class="panel">' + live_controls()
+        body += '<p class="muted">Optional provisioning service on port 8082. A download is not proof the phone installed the file. The last download shown is from the retained journal.</p>'
+        body += '<p><a class="button" href="/polycom/edit">Add phone</a> <a href="/activity?service=polycom">Download history</a></p>'
+        body += '<div class="table-wrap"><table><thead><tr><th>Phone / MAC</th><th>Profile</th><th>Enabled</th><th>Entries / capacity</th><th>Polling</th><th>Last download</th><th>Last code</th><th>Actions</th></tr></thead><tbody>'
+        for row in rows:
+            mac = e(row["mac"])
+            profile = "VVX" if row["profile"] == "vvx" else "SoundPoint IP450 / IP650"
+            try:
+                _, count, duplicates = render_directory(self.server.directory, row)
+                preview = str(count) + " / " + str(row["max_entries"])
+                if duplicates:
+                    preview += " (" + str(duplicates) + " duplicate numbers omitted)"
+            except ExportError as exc:
+                preview = str(exc)
+            body += '<tr><td><strong>' + e(row["name"]) + '</strong><br><small>' + mac + '</small></td>'
+            body += '<td>' + e(profile) + '</td><td>' + ("Yes" if row["enabled"] else "No") + '</td><td>' + e(preview) + '</td>'
+            body += '<td>' + e(row["poll_seconds"]) + ' s</td><td>' + activity_time(row["last_download"], zone)
+            body += '<br><small>' + e(row["last_count"] if row["last_count"] is not None else "-") + ' entries</small></td><td>' + e(row["last_code"] if row["last_code"] is not None else "-") + '</td>'
+            body += '<td><a href="/polycom/edit?mac=' + mac + '">Edit</a><br><a href="/polycom/export?mac=' + mac + '">XML</a><br><a href="/polycom/export?mac=' + mac + '&amp;kind=settings">Settings CFG</a></td></tr>'
+        if not rows:
+            body += '<tr><td colspan="8">No phones registered.</td></tr>'
+        self.html("Polycom provisioning", "/polycom", body + "</tbody></table></div></section>", auto_refresh=True)
+
+    def polycom_edit(self, query="", error=None, status=200):
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
+        mac = params.get("mac", [""])[0]
+        row = device(self.server.directory.cache, mac) if mac else None
+        if mac and not row:
+            self.respond(404, b"Not found")
+            return
+        row = row or {"mac": "", "name": "", "profile": "soundpoint", "enabled": 0,
+                      "max_entries": 500, "number_format": "e164", "poll_seconds": 86400, "standalone": 0}
+        body = '<section class="panel"><h2>Phone settings</h2>'
+        if error:
+            body += '<p class="warning" role="alert">' + e(error) + '</p>'
+        body += '<form method="post" action="/polycom/save">' + csrf_field(self.server.csrf)
+        body += '<label for="mac">MAC address</label><input id="mac" name="mac" maxlength="17" required value="' + e(row["mac"]) + '"' + (" readonly" if mac else "") + '>'
+        body += '<label for="name">Name</label><input id="name" name="name" maxlength="80" required value="' + e(row["name"]) + '">'
+        body += '<label for="profile">Profile</label><select id="profile" name="profile">'
+        for value, label in (("soundpoint", "SoundPoint IP450 / IP650"), ("vvx", "VVX (500 entries maximum)")):
+            body += '<option value="' + value + '"' + (" selected" if row["profile"] == value else "") + '>' + label + '</option>'
+        body += '</select><label for="max_entries">Maximum directory entries</label><input id="max_entries" name="max_entries" type="number" min="1" max="9999" required value="' + e(row["max_entries"]) + '">'
+        body += '<p class="muted">SoundPoint defaults to 500 pending hardware qualification. Over-capacity or unsupported dial values prevent export rather than silently dropping numbers.</p>'
+        body += '<label for="number_format">Dial format</label><select id="number_format" name="number_format">'
+        for value, label in (("e164", "International (+E.164)"), ("national", "National for local region"), ("raw", "Source format")):
+            body += '<option value="' + value + '"' + (" selected" if row["number_format"] == value else "") + '>' + label + '</option>'
+        body += '</select><label for="poll_seconds">Polling interval (seconds)</label><input id="poll_seconds" name="poll_seconds" type="number" min="3601" max="604800" required value="' + e(row["poll_seconds"]) + '">'
+        body += '<label><input type="checkbox" name="enabled" value="1"' + (" checked" if row["enabled"] else "") + '> Enable file downloads</label>'
+        body += '<label><input type="checkbox" name="standalone" value="1"' + (" checked" if row["standalone"] else "") + '> Serve standalone master CFG (test phone only)</label>'
+        body += '<p class="muted">Do not replace an existing provisioning server on a registered phone without backing up its configuration. The directory is read-only and can replace local entries and speed dials. No SIP parameters or firmware are served.</p>'
+        body += '<button>Save phone</button> <a href="/polycom">Cancel</a></form></section>'
+        self.html("Phone settings", "/polycom", body, status)
+
+    def polycom_export(self, query):
+        params = parse_qs(query, max_num_fields=4)
+        mac = params.get("mac", [""])[0]
+        row = device(self.server.directory.cache, mac)
+        if not row:
+            self.respond(404, b"Not found")
+            return
+        kind = params.get("kind", ["directory"])[0]
+        if kind == "settings":
+            data = settings_xml(row)
+            suffix = "-directory-settings.cfg"
+        elif kind == "directory":
+            try:
+                data, _, _ = render_directory(self.server.directory, row)
+            except ExportError:
+                self.respond(409, b"Directory unavailable: verify capacity and dial format")
+                return
+            suffix = "-directory.xml"
+        else:
+            raise ValueError("Invalid export type")
+        self.respond(200, data, "application/xml; charset=utf-8",
+                     {"Content-Disposition": 'attachment; filename="' + row["mac"] + suffix + '"'})
+
     def about(self):
         body = '<section class="panel"><h2>Runtime settings</h2><dl>'
         body += detail("Telephone region", self.server.directory.region or "Not configured")
@@ -402,7 +488,7 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authenticate():
             return
-        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias"):
+        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save"):
             self.respond(404, b"Not found")
             return
         try:
@@ -426,6 +512,12 @@ class AdminHandler(BaseHTTPRequestHandler):
             if self.path == "/sync/request":
                 self.server.store.request_manual()
                 location = "/synchronization"
+            elif self.path == "/polycom/save":
+                save_device(self.server.directory.cache, one("mac"), one("name"), one("profile"),
+                            int(one("enabled")) if "enabled" in params else 0,
+                            int(one("max_entries")), one("number_format"), int(one("poll_seconds")),
+                            int(one("standalone")) if "standalone" in params else 0)
+                location = "/polycom"
             elif self.path == "/clients/alias":
                 set_alias(self.server.directory.cache, one("service"), one("source"), one("name"))
                 location = "/clients"
@@ -443,7 +535,9 @@ class AdminHandler(BaseHTTPRequestHandler):
                 location = "/synchronization?saved=1"
             self.respond(303, headers={"Location": location})
         except (ValueError, UnicodeError, OverflowError):
-            if self.path == "/clients/alias":
+            if self.path == "/polycom/save":
+                self.polycom_edit(error="Invalid phone settings. Verify MAC, name, profile, capacity and polling interval.", status=400)
+            elif self.path == "/clients/alias":
                 self.client_edit(error="Invalid protocol, IP address or label.", status=400)
             else:
                 self.synchronization(error="Invalid schedule or form. Check days, times, interval and time zone.", status=400)

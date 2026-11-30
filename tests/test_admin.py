@@ -50,7 +50,7 @@ class AdminTests(unittest.TestCase):
         return response.status, response.read().decode("utf-8")
 
     def test_all_pages_and_export_require_authentication(self):
-        for path in ("/", "/contacts", "/synchronization", "/about", "/export.vcf", "/clients", "/clients/edit", "/assets/activity.js"):
+        for path in ("/", "/contacts", "/synchronization", "/about", "/export.vcf", "/clients", "/clients/edit", "/assets/activity.js", "/polycom", "/polycom/edit", "/polycom/export"):
             with self.subTest(path=path):
                 self.assertEqual(self.get(path, auth=False)[0], 401)
         self.assertEqual(self.post("/sync/request", {"csrf": self.server.csrf}, auth=False)[0], 401)
@@ -125,6 +125,28 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(self.post("/clients/alias", {**form, "source": "invalid"})[0], 400)
         self.assertEqual(self.post("/clients/alias", {**form, "name": ""})[0], 303)
         self.assertNotIn("&lt;Example phone&gt;", self.get("/clients")[1])
+
+    def test_polycom_registry_export_and_csrf(self):
+        form = {"csrf": self.server.csrf, "mac": "02:00:00:00:00:01",
+                "name": "<Test phone>", "profile": "soundpoint", "max_entries": 500,
+                "number_format": "e164", "poll_seconds": 86400, "enabled": "1"}
+        self.assertEqual(self.post("/polycom/save", {**form, "csrf": "wrong"})[0], 403)
+        self.assertEqual(self.post("/polycom/save", form, auth=False)[0], 401)
+        self.assertEqual(self.post("/polycom/save", form)[0], 303)
+        status, body, _ = self.get("/polycom")
+        self.assertEqual(status, 200)
+        self.assertIn("&lt;Test phone&gt;", body)
+        self.assertIn("2 / 500", body)
+        status, data, headers = self.get("/polycom/export?mac=020000000001")
+        self.assertEqual(status, 200)
+        self.assertIn("+12025550101", data)
+        self.assertIn("+12025550102", data)
+        self.assertIn("020000000001-directory.xml", dict(headers)["Content-Disposition"])
+        self.assertIn("up.useDirectoryNames", self.get("/polycom/export?mac=020000000001&kind=settings")[1])
+        self.assertEqual(self.post("/polycom/save", {**form, "profile": "vvx", "max_entries": 501})[0], 400)
+        record(self.directory.cache, "polycom", "download", "success", device_mac="020000000001", count=2, code=200)
+        self.assertIn("020000000001", self.get("/activity?service=polycom")[1])
+        self.assertIn("2 entries", self.get("/polycom")[1])
 
     def test_vcard_download(self):
         status, body, headers = self.get("/export.vcf")

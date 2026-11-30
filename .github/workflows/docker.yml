@@ -20,7 +20,7 @@ jobs:
           root="$RUNNER_TEMP/directory-smoke"
           mkdir -p "$root/data"
           chmod 700 "$root" "$root/data"
-          for service in talk ldap gigaset admin; do
+          for service in talk ldap gigaset admin polycom; do
             mkdir -m 700 -p "$root/config/$service"
             # Test-only value; no live secrets or contact data.
             printf '%s' 'synthetic-compose-test-password' > "$root/config/$service/password"
@@ -36,6 +36,7 @@ jobs:
             echo "LDAP_ALLOW_PLAINTEXT=1"
             echo "GIGASET_ALLOW_PLAINTEXT=1"
             echo "ADMIN_ALLOW_PLAINTEXT=1"
+            echo "POLYCOM_ALLOW_PLAINTEXT=1"
           } > "$root/compose.env"
           export DIRECTORY_DB="$root/data/directory.sqlite"
           umask 077
@@ -43,16 +44,25 @@ jobs:
           python - <<'PY'
           import os
           from bridge.cache import Cache
-          Cache(os.environ["DIRECTORY_DB"]).replace([{
+          from bridge.polycom import save_device
+          cache = Cache(os.environ["DIRECTORY_DB"])
+          cache.replace([{
               "uuid": "synthetic-compose-contact", "first_name": "Alex", "last_name": "Example",
               "phone_numbers": [{"did": "+12025550101", "label": "work"}]
           }])
+          save_device(cache, "020000000001", "Synthetic phone", "soundpoint", 1, 500, "e164", 86400, 1)
           PY
       - name: Build and start
         run: |
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" config --quiet
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" build sync
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120
+      - name: Start optional Polycom service
+        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile polycom up -d --no-build --wait --wait-timeout 120 polycom
+      - name: Exercise Polycom directory
+        env:
+          SMOKE_PASSWORD: synthetic-compose-test-password
+        run: python -m tests.polycom_smoke
       - name: Exercise LDAP, Gigaset and admin
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password
@@ -61,7 +71,7 @@ jobs:
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password
         run: |
-          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" down
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile polycom down
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120
           python -m tests.compose_smoke
       - name: Exercise anonymous directories without password files
@@ -77,4 +87,4 @@ jobs:
           python -m tests.compose_smoke
       - name: Cleanup
         if: always()
-        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" down
+        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile polycom down

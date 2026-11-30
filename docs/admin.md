@@ -31,3 +31,7 @@ The dashboard reports the last synchronization outcome, not a live upstream conn
 All write actions are local schedule updates, queued refresh requests or client labels and use a CSRF token; the UI never edits Talk contacts. Contact output is HTML-escaped; request logs are disabled. TLS compatibility and deployment packaging will be qualified separately.
 
 For a generic deployment, use separate credentials for the administration interface, LDAP, Gigaset, and the UniFi service account. Do not publish real configuration, contact exports or screenshots of live data.
+
+## Polycom provisioning
+
+The optional Polycom page manages MAC-address registrations and directory-only exports. See [Polycom provisioning](polycom.md) for network restrictions, polling and hardware qualification. Saving a registration does not configure or reboot a phone.

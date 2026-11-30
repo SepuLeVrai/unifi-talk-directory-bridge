@@ -84,14 +84,27 @@ class Cache:
                     name TEXT NOT NULL,
                     PRIMARY KEY(service, source)
                 );
+                CREATE TABLE IF NOT EXISTS polycom_devices (
+                    mac TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    profile TEXT NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    max_entries INTEGER NOT NULL,
+                    number_format TEXT NOT NULL,
+                    poll_seconds INTEGER NOT NULL,
+                    standalone INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS metadata (
                     key TEXT PRIMARY KEY, value TEXT NOT NULL
                 );
             """)
             # Serialise the additive migration across concurrently starting services.
             db.execute("BEGIN IMMEDIATE")
-            if "query_kind" not in {row[1] for row in db.execute("PRAGMA table_info(activity)")}:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(activity)")}
+            if "query_kind" not in columns:
                 db.execute("ALTER TABLE activity ADD COLUMN query_kind TEXT")
+            if "device_mac" not in columns:
+                db.execute("ALTER TABLE activity ADD COLUMN device_mac TEXT")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
