@@ -14,6 +14,7 @@ import ssl
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
+from .activity import recent
 from .cache import Cache
 from .directory import Directory
 from .scheduling import Plan, PlanStore, schedule_status
@@ -50,7 +51,7 @@ def e(value):
 
 def page(title, active, body):
     links = [("/", "Dashboard"), ("/contacts", "Contacts"),
-             ("/synchronization", "Synchronization"), ("/about", "Settings / About")]
+             ("/synchronization", "Synchronization"), ("/activity", "Activity"), ("/about", "Settings / About")]
     nav = "".join('<a href="' + path + '"' + (' aria-current="page"' if path == active else "")
                   + ">" + label + "</a>" for path, label in links)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
@@ -182,6 +183,8 @@ class AdminHandler(BaseHTTPRequestHandler):
                 self.contacts(target.query)
             elif target.path == "/synchronization":
                 self.synchronization(target.query)
+            elif target.path == "/activity":
+                self.activity(target.query)
             elif target.path == "/about":
                 self.about()
             elif target.path == "/export.vcf":
@@ -269,6 +272,30 @@ class AdminHandler(BaseHTTPRequestHandler):
         body += '<input id="interval" name="interval_seconds" type="number" min="10" max="86400" required value="' + str(plan.interval_seconds) + '"><p class="muted">Used only in periodic mode. 300 seconds = 5 minutes.</p></fieldset>'
         body += '<button>Save schedule</button></form><p class="muted">Manual requests do not change calendar times. No restart is required.</p></section>'
         self.html("Synchronization", "/synchronization", body, status)
+
+    def activity(self, query=""):
+        params = parse_qs(query, max_num_fields=4)
+        service = params.get("service", ["all"])[0]
+        if service not in ("all", "sync", "ldap", "gigaset"):
+            raise ValueError("Invalid service")
+        zone = self.server.store.get()[0].timezone
+        body = '<section class="panel"><form class="row" method="get" action="/activity"><label for="service">Service</label><select name="service" id="service">'
+        for value, label in (("all", "All services"), ("sync", "Talk synchronization"), ("ldap", "LDAP"), ("gigaset", "Gigaset")):
+            body += '<option value="' + value + '"' + (" selected" if value == service else "") + ">" + label + "</option>"
+        body += '</select><button>Filter / Refresh</button></form>'
+        body += '<p class="muted">Most recent 100 protocol events. No search text, contact payloads or credentials are recorded. TCP-only health probes are excluded.</p>'
+        body += '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Service</th><th>Source IP</th><th>Operation</th><th>Result</th><th>Code</th><th>Records</th></tr></thead><tbody>'
+        rows = recent(self.server.directory.cache, service=service)
+        for event in rows:
+            result = event["outcome"] + (" (" + event["reason"] + ")" if event["reason"] else "")
+            style = "good" if event["outcome"] == "success" else "warning" if event["outcome"] in ("failure", "denied", "limited") else ""
+            values = [timestamp(event["timestamp"], zone), event["service"], event["source"], event["action"]]
+            body += "<tr>" + "".join("<td>" + e(v if v is not None else "—") + "</td>" for v in values)
+            body += '<td class="' + style + '">' + e(result) + "</td>"
+            body += "".join("<td>" + e(v if v is not None else "—") + "</td>" for v in (event["code"], event["result_count"])) + "</tr>"
+        if not rows:
+            body += '<tr><td colspan="7">No recorded events.</td></tr>'
+        self.html("Activity", "/activity", body + "</tbody></table></div></section>")
 
     def about(self):
         body = '<section class="panel"><h2>Runtime settings</h2><dl>'

@@ -67,6 +67,17 @@ class Cache:
                     label TEXT NOT NULL,
                     PRIMARY KEY(uid, ordinal)
                 );
+                CREATE TABLE IF NOT EXISTS activity (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    service TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    source TEXT,
+                    code INTEGER,
+                    result_count INTEGER,
+                    reason TEXT
+                );
                 CREATE TABLE IF NOT EXISTS metadata (
                     key TEXT PRIMARY KEY, value TEXT NOT NULL
                 );

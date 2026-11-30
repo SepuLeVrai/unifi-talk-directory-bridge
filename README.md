@@ -58,7 +58,7 @@ See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides au
 
 ## Administration development preview
 
-Run `python -m bridge.admin` (default loopback port 8081) for the authenticated dashboard, searchable contacts, manual synchronization, editable schedule and vCard export. See [administration setup](docs/admin.md). The web service shares the local SQLite cache and never edits Talk contacts.
+Run `python -m bridge.admin` (default loopback port 8081) for the authenticated dashboard, searchable contacts, manual synchronization, editable schedule, bounded local diagnostic activity and vCard export. See [administration setup](docs/admin.md). The web service shares the local SQLite cache and never edits Talk contacts.
 
 ## Docker Compose development preview
 

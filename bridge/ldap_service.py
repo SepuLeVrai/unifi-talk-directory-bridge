@@ -10,6 +10,7 @@ from ldaptor.protocols.ldap.ldapserver import LDAPServer
 from twisted.internet.protocol import ServerFactory
 from twisted.protocols.policies import TimeoutMixin
 
+from .activity import record
 from .auth import auth_required
 from .cache import Cache
 from .directory import Directory, fold, digits
@@ -115,6 +116,14 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
             self.transport.loseConnection()
 
     def handle_LDAPBindRequest(self, request, controls, reply):
+        result = self._bind(request, controls, reply)
+        code = result.resultCode
+        record(self.factory.directory.cache, "ldap", "bind",
+               "success" if code == 0 else "denied",
+               source=self.transport.getPeer().host, code=code)
+        return result
+
+    def _bind(self, request, controls, reply):
         self.authenticated = False
         self.checkControls(controls)
         if request.version != 3:
@@ -134,6 +143,22 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
         return ldap.LDAPBindResponse(resultCode=0)
 
     def handle_LDAPSearchRequest(self, request, controls, reply):
+        count = 0
+
+        def counted_reply(message):
+            nonlocal count
+            if isinstance(message, ldap.LDAPSearchResultEntry):
+                count += 1
+            return reply(message)
+
+        result = self._search(request, controls, counted_reply)
+        code = result.resultCode
+        record(self.factory.directory.cache, "ldap", "search",
+               "success" if code == 0 else "limited" if code == 4 else "denied" if code == 50 else "failure",
+               source=self.transport.getPeer().host, code=code, count=count)
+        return result
+
+    def _search(self, request, controls, reply):
         self.checkControls(controls)
         if self.factory.auth_required and not self.authenticated:
             return ldap.LDAPSearchResultDone(resultCode=50)

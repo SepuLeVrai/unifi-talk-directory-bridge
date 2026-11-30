@@ -12,6 +12,7 @@ import threading
 import time
 from .scheduling import Plan, PlanStore, due_at, schedule_status
 
+from .activity import record
 from .cache import Cache, InvalidSnapshot
 from .talk import TalkClient, TalkError
 
@@ -65,12 +66,13 @@ class SyncRunner:
         self.failures = 0
         self._lock = threading.Lock()
 
-    def run_once(self):
+    def run_once(self, action="refresh"):
         # Single runner: do not start overlapping requests or mutate a session
         # concurrently. The future administration service can reuse this runner.
         with self._lock:
             try:
                 self.cache.record_attempt()
+                record(self.cache, "sync", action, "started")
                 count = self.cache.replace(self.client.contacts(), allow_empty=self.allow_empty)
             except TalkError:
                 category = "upstream"
@@ -82,6 +84,7 @@ class SyncRunner:
                 category = "unexpected"
             else:
                 self.failures = 0
+                record(self.cache, "sync", action, "success", count=count)
                 LOG.info("Synchronization successful: %d contacts", count)
                 return True
 
@@ -90,6 +93,7 @@ class SyncRunner:
                 self.cache.record_failure(category)
             except sqlite3.Error:
                 LOG.warning("Unable to persist synchronization status")
+            record(self.cache, "sync", action, "failure", reason=category)
             LOG.warning("Synchronization failed: %s; retaining last valid snapshot", category)
             return False
 
@@ -127,7 +131,7 @@ class PlannedWorker:
         due = due_at(plan, effective, self.runner.cache.sync_status(), now)
         if not manual and (due is None or due > now or monotonic < self.retry_at):
             return False
-        success = self.runner.run_once()
+        success = self.runner.run_once("manual" if manual else "scheduled")
         if success:
             self.retry_at = 0.0
         else:

@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from bridge.admin import AdminServer
+from bridge.activity import record
 from bridge.cache import Cache
 from bridge.directory import Directory
 from bridge.scheduling import PlanStore
@@ -91,6 +92,17 @@ class AdminTests(unittest.TestCase):
         form["times"] = "25:00"
         self.assertEqual(self.post("/sync/plan", form)[0], 400)
         self.assertEqual(self.store.get()[0], plan)
+
+    def test_activity_requires_auth_and_filters(self):
+        record(self.directory.cache, "ldap", "search", "success", source="192.0.2.1", count=1)
+        record(self.directory.cache, "sync", "manual", "failure", reason="upstream")
+        self.assertEqual(self.get("/activity", auth=False)[0], 401)
+        status, body, _ = self.get("/activity?service=ldap")
+        self.assertEqual(status, 200)
+        self.assertIn("192.0.2.1", body)
+        self.assertNotIn("(upstream)", body)
+        self.assertNotIn("+12025550101", body)
+        self.assertIn("failure (upstream)", self.get("/activity?service=sync")[1])
 
     def test_vcard_download(self):
         status, body, headers = self.get("/export.vcf")

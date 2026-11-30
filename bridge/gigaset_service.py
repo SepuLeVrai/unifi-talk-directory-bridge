@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import xml.etree.ElementTree as ET
 
+from .activity import record
 from .auth import auth_required
 from .cache import Cache
 from .directory import Directory, digits, fold, parse_number
@@ -201,6 +202,20 @@ class GigasetHandler(BaseHTTPRequestHandler):
         return hmac.compare_digest(supplied, self.server.expected)
 
     def send_body(self, status, body, content_type="text/plain; charset=utf-8", challenge=False):
+        outcome = "success" if status == 200 else "denied" if status in (401, 403, 405) else "failure"
+        count = None
+        if status == 200 and content_type.startswith("text/xml"):
+            try:
+                root = ET.fromstring(body)
+                if root.tag == "list":
+                    count = len(root.findall("entry"))
+                else:
+                    outcome = "failure"
+            except ET.ParseError:
+                outcome = "failure"
+        record(self.server.directory.cache, "gigaset",
+               "search" if self.command == "GET" else "write",
+               outcome, source=self.client_address[0], code=status, count=count)
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))

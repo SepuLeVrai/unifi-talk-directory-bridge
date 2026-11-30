@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 from ldap3 import Connection, Server, MODIFY_REPLACE
 
+from bridge.activity import recent
 from bridge.auth import auth_required
 from bridge.cache import Cache
 from bridge.directory import Directory
@@ -63,6 +64,9 @@ class OptionalAuthTests(unittest.TestCase):
         response = conn.getresponse()
         self.assertEqual(response.status, 405)
         response.read()
+        rows = recent(self.cache, service="gigaset")
+        self.assertEqual([r["outcome"] for r in rows], ["denied", "success"])
+        self.assertEqual(rows[1]["result_count"], 1)
 
     def test_anonymous_ldap_read_and_write_denial_without_password_file(self):
         with socket.socket() as sock:
@@ -109,3 +113,6 @@ class OptionalAuthTests(unittest.TestCase):
                 self.assertEqual(conn.result["result"], 53)
                 conn.unbind()
         self.assertEqual(self.directory.snapshot()[0].phones[0].dial, "+12025550101")
+        rows = recent(self.cache, service="ldap")
+        self.assertEqual(sum(r["action"] == "search" and r["result_count"] == 1 for r in rows), 2)
+        self.assertTrue(any(r["action"] == "bind" and r["outcome"] == "success" for r in rows))
