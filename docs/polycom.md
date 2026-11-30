@@ -1,12 +1,12 @@
 # Polycom local directory provisioning (preview)
 
-The optional adapter serves a read-only contact directory to a registered MAC address. VVX 500 and SoundPoint IP450/IP650 share the XML format; the two SoundPoint models share a profile. No actual phone has been qualified by automated tests. The adapter does not provide SIP account configuration, firmware, local override uploads or a general-purpose provisioning server.
+The optional adapter serves a read-only contact directory to a registered MAC address. VVX 500 and SoundPoint IP450/IP650 share the XML format; the two SoundPoint models share a profile. Server-side transfers have been observed on VVX 500 (5.9.8.5760) and SoundPoint IP450 (4.0.15.1047); phone-side contact installation, matching and polling remain to be verified. The adapter does not provide SIP account configuration, firmware, local override uploads or a general-purpose provisioning server.
 
 ## Enable the optional service
 
 Create a private polycom configuration directory under BRIDGE_CONFIG_DIR containing a separate password file readable by BRIDGE_UID/GID. Configure POLYCOM_USERNAME, POLYCOM_BIND_ADDRESS and POLYCOM_HOST_PORT in the private environment. HTTPS is preferred; configure POLYCOM_TLS_CERT and POLYCOM_TLS_KEY (container paths under /run/config). If a legacy phone cannot use TLS, explicitly set POLYCOM_ALLOW_PLAINTEXT=1 and restrict the port to trusted phones on a dedicated network. Default publication is loopback-only. A MAC in a URL is not authentication; HTTP Digest (MD5, qop=auth, expiring signed nonce and replay checking) or HTTP Basic credentials are mandatory and shared among registered clients. Digest is offered first for legacy SoundPoint clients. MD5 is retained solely for firmware compatibility; neither scheme encrypts directory contents. Use a strong dedicated password and restrict network access. Do not expose this service to the Internet.
 
-Run docker compose --profile polycom up -d after rebuilding the shared image. Normal four-service deployments are unchanged. Use the same profile for later updates and shutdown.
+Polycom is now a default service. Run docker compose up -d after rebuilding the shared image. LDAP is optional with the ldap profile.
 
 ## Register a phone
 
@@ -36,3 +36,7 @@ The settings file enables dir.local.readonly=1, up.useDirectoryNames=1 and prov.
 - HP Poly support: [Master configuration files](https://h30434.www3.hp.com/t5/Poly-Phones-Knowledge-Base/FAQ-What-is-the-relevance-of-the-000000000000-cfg-or-lt-mac/ta-p/9507580).
 
 Authentication requests without credentials or with an expired valid Digest nonce appear in Activity as auth / started (401). Invalid credentials or replay attempts appear as auth / denied (401). These events are not directory downloads. Actual SoundPoint firmware interoperability remains a hardware qualification item.
+
+## SoundPoint password compatibility
+
+On an actual SoundPoint IP450 running 4.0.15.1047, a 32-character hexadecimal provisioning password produced Digest responses matching only its first 31 characters. A newly generated 30-character hexadecimal password resolved the failure and both the IP450 and VVX 500 successfully downloaded their directories. Use `openssl rand -hex 15` to generate a 30-character dedicated provisioning password for mixed deployments. Do not accept truncated passwords on the server. This is an observed firmware behavior, not a documented limit for every SoundPoint model; IP650 remains untested. The bridge supports both Basic and Digest. Normal auth / started / 401 entries are challenges, not failures; auth / denied is a rejected response. Writes are intentionally rejected with 405. A 200 directory transfer is not proof of local installation.

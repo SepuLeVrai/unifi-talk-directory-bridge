@@ -11,6 +11,8 @@ from pathlib import Path
 import secrets
 import socket
 import ssl
+import tempfile
+import threading
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -144,15 +146,50 @@ class AdminServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, directory, store, schedule, username, password):
+    def __init__(self, address, directory, store, schedule, username, password, *, password_file=None):
         if not username or ":" in username or not password:
             raise ValueError("Dedicated administration credentials are required")
         self.directory = directory
         self.store = store
         self.schedule = schedule
+        self.username = username
         self.expected = username.encode("utf-8") + b":" + password
+        self.password_file = Path(password_file) if password_file else None
+        self.password_lock = threading.Lock()
         self.csrf = secrets.token_urlsafe(32)
         super().__init__(address, AdminHandler)
+
+    def change_password(self, current, new, confirmation):
+        if self.password_file is None:
+            raise ValueError("Password changes are disabled")
+        old = current.encode("utf-8")
+        new_bytes = new.encode("utf-8")
+        if (new != confirmation or not 12 <= len(new) <= 128
+                or len(new_bytes) > 512 or any(ord(c) < 32 or ord(c) == 127 for c in new)):
+            raise ValueError("Invalid new password")
+        prefix = self.username.encode("utf-8") + b":"
+        with self.password_lock:
+            if not hmac.compare_digest(prefix + old, self.expected):
+                raise ValueError("Incorrect current password")
+            if hmac.compare_digest(old, new_bytes):
+                raise ValueError("New password must differ")
+            # Replace atomically in the admin-only mount; never truncate the live file.
+            tmp = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=self.password_file.parent,
+                                                 prefix=".password-", delete=False) as handle:
+                    tmp = Path(handle.name)
+                    os.fchmod(handle.fileno(), 0o600)
+                    handle.write(new_bytes)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp, self.password_file)
+                tmp = None
+                self.expected = prefix + new_bytes
+                self.csrf = secrets.token_urlsafe(32)
+            finally:
+                if tmp is not None:
+                    tmp.unlink(missing_ok=True)
 
     def get_request(self):
         sock, address = super().get_request()
@@ -183,7 +220,8 @@ class AdminHandler(BaseHTTPRequestHandler):
             supplied = base64.b64decode(token, validate=True)
         except (ValueError, binascii.Error):
             return False
-        return hmac.compare_digest(supplied, self.server.expected)
+        with self.server.password_lock:
+            return hmac.compare_digest(supplied, self.server.expected)
 
     def respond(self, status, body=b"", content_type="text/plain; charset=utf-8", headers=None):
         self.send_response(status)
@@ -270,6 +308,7 @@ class AdminHandler(BaseHTTPRequestHandler):
         body += refresh_form(self.server.csrf) + '<p class="muted">Upstream status reflects the last attempt, not a live connectivity probe.</p></section>'
         body += '<section class="panel"><h2>Directory adapters</h2><dl>'
         body += detail("LDAP / LDAPS", adapter_reachability(os.environ.get("LDAP_HEALTH_HOST"), 1389))
+        body += detail("Polycom HTTP/XML", adapter_reachability(os.environ.get("POLYCOM_HEALTH_HOST"), 8082))
         body += detail("Gigaset HTTP/XML", adapter_reachability(os.environ.get("GIGASET_HEALTH_HOST"), 8080))
         body += '</dl><p class="muted">TCP reachability only; authenticated protocol health is not implied.</p><a href="/contacts">Browse directory</a></section>'
         self.html("Dashboard", "/", body)
@@ -476,19 +515,33 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.respond(200, data, "application/xml; charset=utf-8",
                      {"Content-Disposition": 'attachment; filename="' + row["mac"] + suffix + '"'})
 
-    def about(self):
+    def about(self, error=None, status=200):
         body = '<section class="panel"><h2>Runtime settings</h2><dl>'
         body += detail("Telephone region", self.server.directory.region or "Not configured")
         body += detail("Retry base (seconds)", self.server.schedule.interval)
         body += detail("Retry cap (seconds)", self.server.schedule.max_retry)
-        body += '</dl><p>Connection settings and credentials are configured locally through environment variables and secret files. They are intentionally not shown or editable here.</p></section>'
-        body += '<section class="panel"><h2>About</h2><p>Development preview · MIT license</p><p><a href="https://github.com/SepuLeVrai/unifi-talk-directory-bridge" rel="noreferrer">Project repository</a></p><p>Not affiliated with Ubiquiti, Poly or Gigaset.</p></section>'
-        self.html("Settings / About", "/about", body)
+        body += '</dl><p>Connection settings and credentials are configured locally through environment variables and secret files. They are never shown here.</p></section>'
+        body += '<section class="panel"><h2>Administration password</h2>'
+        if error:
+            body += '<p class="warning" role="alert">' + e(error) + '</p>'
+        if self.server.password_file is None:
+            body += '<p>Password changes are disabled by the deployment configuration.</p>'
+        else:
+            body += '<p>Change only the administration password. Your browser will request the new credentials.</p>'
+            body += '<form method="post" action="/admin/password">' + csrf_field(self.server.csrf)
+            for name, label, autocomplete in (("current", "Current password", "current-password"),
+                                               ("new", "New password", "new-password"),
+                                               ("confirm", "Confirm new password", "new-password")):
+                body += '<label for="' + name + '">' + label + '</label><input id="' + name + '" name="' + name + '" type="password" required autocomplete="' + autocomplete + '">'
+            body += '<p class="muted">Use a unique password of 12 to 128 characters. Use a trusted HTTPS connection.</p><button>Change password</button></form>'
+        body += '</section>'
+        body += '<section class="panel"><h2>About</h2><p>Release candidate · MIT license</p><p><a href="https://github.com/SepuLeVrai/unifi-talk-directory-bridge" rel="noreferrer">Project repository</a></p><p>Not affiliated with Ubiquiti, Poly or Gigaset.</p></section>'
+        self.html("Settings / About", "/about", body, status=status)
 
     def do_POST(self):
         if not self.authenticate():
             return
-        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save"):
+        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias", "/polycom/save", "/admin/password"):
             self.respond(404, b"Not found")
             return
         try:
@@ -508,6 +561,10 @@ class AdminHandler(BaseHTTPRequestHandler):
             token = one("csrf")
             if not hmac.compare_digest(token.encode("utf-8"), self.server.csrf.encode("utf-8")):
                 self.respond(403, b"Invalid request token")
+                return
+            if self.path == "/admin/password":
+                self.server.change_password(one("current"), one("new"), one("confirm"))
+                self.respond(303, headers={"Location": "/about"})
                 return
             if self.path == "/sync/request":
                 self.server.store.request_manual()
@@ -535,7 +592,9 @@ class AdminHandler(BaseHTTPRequestHandler):
                 location = "/synchronization?saved=1"
             self.respond(303, headers={"Location": location})
         except (ValueError, UnicodeError, OverflowError):
-            if self.path == "/polycom/save":
+            if self.path == "/admin/password":
+                self.about(error="Password change rejected. Verify the current password, length and confirmation.", status=400)
+            elif self.path == "/polycom/save":
                 self.polycom_edit(error="Invalid phone settings. Verify MAC, name, profile, capacity and polling interval.", status=400)
             elif self.path == "/clients/alias":
                 self.client_edit(error="Invalid protocol, IP address or label.", status=400)
@@ -554,7 +613,9 @@ def main():
     default = Plan(mode="interval" if "SYNC_INTERVAL_SECONDS" in os.environ else "calendar",
                    interval_seconds=schedule.interval)
     directory = Directory(cache, os.environ.get("DIRECTORY_REGION"))
-    password = Path(os.environ["ADMIN_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n")
+    password_file = Path(os.environ["ADMIN_PASSWORD_FILE"])
+    password = password_file.read_bytes().rstrip(b"\r\n")
+    writable_password = password_file if os.environ.get("ADMIN_PASSWORD_CHANGE", "0") == "1" else None
     host = os.environ.get("ADMIN_LISTEN", "127.0.0.1")
     port = int(os.environ.get("ADMIN_PORT", "8081"))
     cert, key = os.environ.get("ADMIN_TLS_CERT"), os.environ.get("ADMIN_TLS_KEY")
@@ -563,7 +624,7 @@ def main():
     if not cert and host != "127.0.0.1" and os.environ.get("ADMIN_ALLOW_PLAINTEXT") != "1":
         raise ValueError("Non-loopback plaintext administration requires explicit opt-in")
     with AdminServer((host, port), directory, PlanStore(cache, default), schedule,
-                     os.environ["ADMIN_USERNAME"], password) as server:
+                     os.environ["ADMIN_USERNAME"], password, password_file=writable_password) as server:
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert, key)

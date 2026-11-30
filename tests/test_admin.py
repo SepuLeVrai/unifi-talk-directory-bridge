@@ -26,8 +26,10 @@ class AdminTests(unittest.TestCase):
                                           {"did": "+12025550102", "label": "mobile"}]}])
         self.directory = Directory(cache, "US")
         self.store = PlanStore(cache)
+        self.password_file = Path(temp.name) / "admin-password"
+        self.password_file.write_bytes(b"synthetic-password")
         self.server = AdminServer(("127.0.0.1", 0), self.directory, self.store, Schedule(),
-                                  "admin", b"synthetic-password")
+                                  "admin", b"synthetic-password", password_file=self.password_file)
         worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         worker.start()
         self.addCleanup(self.server.server_close)
@@ -167,3 +169,33 @@ class AdminTests(unittest.TestCase):
             line.decode("utf-8")
         unfolded = data.replace(b"\r\n ", b"").decode("utf-8")
         self.assertIn("É" * 100, unfolded)
+
+    def test_password_change_persists_and_revokes_old_credentials(self):
+        new = "synthetic-new-password"
+        form = {"csrf": self.server.csrf, "current": "synthetic-password", "new": new, "confirm": new}
+        self.assertIn("Change password", self.get("/about")[1])
+        self.assertEqual(self.post("/admin/password", form, auth=False)[0], 401)
+        self.assertEqual(self.post("/admin/password", {**form, "csrf": "wrong"})[0], 403)
+        self.assertEqual(self.post("/admin/password", {**form, "current": "wrong"})[0], 400)
+        self.assertEqual(self.post("/admin/password", {**form, "confirm": "wrong"})[0], 400)
+        self.assertEqual(self.post("/admin/password", {**form, "new": "short", "confirm": "short"})[0], 400)
+        self.assertEqual(self.password_file.read_bytes(), b"synthetic-password")
+        self.assertEqual(self.post("/admin/password", form)[0], 303)
+        self.assertEqual(self.password_file.read_bytes(), new.encode())
+        self.assertEqual(self.password_file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.get("/")[0], 401)
+        self.auth = {"Authorization": "Basic " + base64.b64encode(("admin:" + new).encode()).decode()}
+        self.assertEqual(self.get("/")[0], 200)
+        self.assertNotEqual(self.server.csrf, form["csrf"])
+        self.assertNotIn(new, self.get("/about")[1])
+
+    def test_password_change_write_failure_preserves_previous_credentials(self):
+        from unittest.mock import patch
+        form = {"csrf": self.server.csrf, "current": "synthetic-password",
+                "new": "synthetic-new-password", "confirm": "synthetic-new-password"}
+        with patch("bridge.admin.os.replace", side_effect=OSError("test")):
+            self.assertEqual(self.post("/admin/password", form)[0], 503)
+        self.assertEqual(self.password_file.read_bytes(), b"synthetic-password")
+        self.assertEqual(self.get("/")[0], 200)
+        self.server.password_file = None
+        self.assertEqual(self.post("/admin/password", form)[0], 400)

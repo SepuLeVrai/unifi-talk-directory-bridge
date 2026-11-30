@@ -1,0 +1,38 @@
+name: Publish v0.2.0 release candidate
+on:
+  workflow_run:
+    workflows: ["Unit tests", "Docker integration"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: release-v0.2.0-rc.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Publish only after both required CI runs pass on current main
+        shell: bash
+        run: |
+          set -eu
+          tag=v0.2.0-rc.1
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$SHA" || exit 0
+          runs="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&per_page=100")"
+          for name in "Unit tests" "Docker integration"; do
+            if ! jq -e --arg name "$name" '.workflow_runs | any(.name == $name and .event == "push" and .conclusion == "success")' <<<"$runs" >/dev/null; then
+              echo "Required CI not yet successful: $name"
+              exit 0
+            fi
+          done
+          gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$SHA" --jq .content | base64 -d > notes.md
+          grep -q '^## v0.2.0-rc.1$' notes.md
+          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.1" --notes-file notes.md

@@ -1,6 +1,6 @@
 # Docker Compose deployment (development preview)
 
-The Compose project uses one local image and four services: synchronization, LDAP, Gigaset HTTP/XML and administration. They share a private SQLite database. Only the three listeners publish host ports. Each service receives a separate, read-only configuration directory; the console password is available only to the sync container.
+The Compose project uses one local image and four default services: synchronization, Gigaset HTTP/XML, Polycom provisioning and administration. LDAP remains available as an optional profile. They share a private SQLite database. Only listeners publish host ports. Each service receives a separate configuration directory, read-only by default; the console password is available only to the sync container. Only the admin mount may be explicitly made writable to enable the password editor.
 
 ## Preparation
 
@@ -13,9 +13,10 @@ private-directory/
   data/
   config/
     talk/password
-    ldap/password
+    ldap/password (optional LDAP profile)
     gigaset/password
     admin/password
+    polycom/password
 ```
 
 Create each required password file locally with a different strong password, without a trailing newline if possible. The Talk password must belong to the local Talk View Only service account. Do not use example passwords for deployment. Ensure the chosen numeric UID/GID owns and can read these files and write to the data directory; restrict directories to mode 0700 and files to 0600. Configure BRIDGE_UID and BRIDGE_GID accordingly. On NAS systems use the applicable permissions/ACLs for bind mounts; do not make the directory world-readable or run the containers as root.
@@ -39,13 +40,13 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-For older NAS Compose versions, the commands may use the `docker-compose` executable; verify compatibility before deployment. The other services use the locally built image. The default published ports are LDAP 1389, Gigaset 8080 and admin 8081; host ports are configurable without changing internal ports. Use the chosen local HTTPS admin address, for example https://directory.example.test:8081/.
+For older NAS Compose versions, the commands may use the `docker-compose` executable; verify compatibility before deployment. The other services use the locally built image. The default published ports are Gigaset 8080, admin 8081 and Polycom 8082; optional LDAP uses 1389; host ports are configurable without changing internal ports. Use the chosen local HTTPS admin address, for example https://directory.example.test:8081/.
 
 The first automatic synchronization initializes an empty cache immediately. The default schedule is daily at midnight UTC. Choose your own IANA time zone and schedule in the administration UI. Manual mode never initiates upstream requests until requested.
 
 Use `docker compose exec sync python -m bridge.sync --status` to inspect local readiness, last result and schedule, or `docker compose logs --tail 50 sync` for sanitized sync logs. The other services intentionally do not log contact queries. Docker health checks test listener TCP reachability and worker heartbeat (not live upstream connectivity). An upstream outage does not make the worker unhealthy while it continues operating. Docker restart policies restart exited processes, not merely unhealthy containers; inspect persistent unhealthy status manually.
 
-The administration dashboard includes TCP reachability checks for the two directory listeners. Neither TCP checks nor a green Docker health status prove a valid authenticated directory response. The integration CI checks actual LDAP and HTTP requests using only synthetic data.
+The administration dashboard includes TCP reachability checks for Gigaset and Polycom; LDAP is shown as not configured unless LDAP_HEALTH_HOST=ldap is set. Neither TCP checks nor a green Docker health status prove a valid authenticated directory response. The integration CI checks actual LDAP and HTTP requests using only synthetic data.
 
 ## Update and backup
 
@@ -57,4 +58,16 @@ docker compose up -d --no-build
 
 Before updates, stop the project and back up the private data directory and configuration securely. A stopped SQLite database can be copied consistently, including any journal files. Do not commit backups or private configuration. The cache and plan survive container replacement and `docker compose down` because they live in the host data directory.
 
-This is a development preview, not a stable hardware-qualified release. Verify permissions, TLS, ports, network reachability and actual phone behavior before using it in production.
+This is a release candidate, not a stable hardware-qualified release. Verify permissions, TLS, ports, network reachability and actual phone behavior before using it in production.
+
+## Optional LDAP
+
+Set LDAP_HEALTH_HOST=ldap in the private environment and use `docker compose --profile ldap up -d --no-build` if LDAP is required. Existing deployments upgrading from the previous default LDAP service must explicitly stop and remove that container if no longer used, or enable the ldap profile. Do not remove its config directory unless you no longer need it. Keep `LDAP_HEALTH_HOST=` when disabled.
+
+## Synology Container Manager project
+
+The existing Compose project is already grouped by Docker project labels, even if it is displayed as separate containers. Container Manager can manage a named project using the same Compose file and its adjacent private .env. Exact UI labels vary by DSM/Container Manager version. Use the existing checkout path and external absolute data/config mounts; never initialize a new empty directory. Do not create a second active project while the old one owns the same host ports.
+
+Before migration, identify the existing project using `docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' <existing-admin-container>`. Record the current image ID, Compose file and private .env, stop the old project, then back up the existing external data/config directories (including any SQLite journal files) securely. Preserve their permissions. Use the old Compose file and old project name to remove the old containers and network with `docker compose -p OLD_PROJECT --profile polycom down` (no -v). Do not remove data or configuration. Install the new source into the existing checkout, keep the private .env, remove any old COMPOSE_PROFILES or COMPOSE_PROJECT_NAME override that conflicts with the new setup, and ensure the Polycom config remains present. Build the new shared image with `docker compose -p unifi-talk-directory-bridge build sync`. In Container Manager > Project > Create, select the project name unifi-talk-directory-bridge and the existing folder containing compose.yaml and .env, and use the existing Compose file. Alternatively start from CLI with `docker compose -p unifi-talk-directory-bridge up -d --no-build`; whether a CLI-created project appears in DSM's Project list depends on Container Manager version. Do not start a duplicate project in the UI. Verify four healthy services, contacts, registrations and retained schedule before retiring the backup. If the UI cannot adopt the folder, use CLI with the fixed project name rather than replacing live mounts.
+
+To enable the WebUI password editor, set ADMIN_PASSWORD_CHANGE=1 and ADMIN_CONFIG_MODE=rw in .env before starting the new project. The admin config directory must be writable by BRIDGE_UID/GID (0700 is recommended) and the password file readable (0600). Other service config mounts remain read-only. Without the opt-in the editor remains disabled. Use HTTPS for administration. On rollback stop the new project, restore the previous source and configuration as needed and start the old project; keep the latest valid admin password file unless deliberately resetting it.

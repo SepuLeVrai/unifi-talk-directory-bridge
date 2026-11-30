@@ -36,6 +36,8 @@ jobs:
             echo "LDAP_ALLOW_PLAINTEXT=1"
             echo "GIGASET_ALLOW_PLAINTEXT=1"
             echo "ADMIN_ALLOW_PLAINTEXT=1"
+            echo "ADMIN_PASSWORD_CHANGE=1"
+            echo "ADMIN_CONFIG_MODE=rw"
             echo "POLYCOM_ALLOW_PLAINTEXT=1"
           } > "$root/compose.env"
           export DIRECTORY_DB="$root/data/directory.sqlite"
@@ -57,8 +59,16 @@ jobs:
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" config --quiet
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" build sync
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120
-      - name: Start optional Polycom service
-        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile polycom up -d --no-build --wait --wait-timeout 120 polycom
+      - name: Exercise default four-service deployment
+        env:
+          SMOKE_PASSWORD: synthetic-compose-test-password
+        run: |
+          test "$(docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" ps --services --status running | wc -l)" -eq 4
+          python -m tests.compose_smoke
+      - name: Start optional LDAP service
+        env:
+          LDAP_HEALTH_HOST: ldap
+        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap up -d --no-build --wait --wait-timeout 120
       - name: Exercise Polycom directory
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password
@@ -66,25 +76,37 @@ jobs:
       - name: Exercise LDAP, Gigaset and admin
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password
+          SMOKE_LDAP: "1"
         run: python -m tests.compose_smoke
       - name: Restart and verify cache persistence
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password
+          SMOKE_LDAP: "1"
+          LDAP_HEALTH_HOST: ldap
         run: |
-          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile polycom down
-          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap down
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap up -d --no-build --wait --wait-timeout 120
           python -m tests.compose_smoke
       - name: Exercise anonymous directories without password files
         env:
           SMOKE_PASSWORD: synthetic-compose-test-password
           SMOKE_ANONYMOUS: "1"
+          SMOKE_LDAP: "1"
+          LDAP_HEALTH_HOST: ldap
           LDAP_AUTH_REQUIRED: "0"
           GIGASET_AUTH_REQUIRED: "0"
         run: |
-          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" stop ldap gigaset
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap stop ldap gigaset
           rm "$RUNNER_TEMP/directory-smoke/config/ldap/password" "$RUNNER_TEMP/directory-smoke/config/gigaset/password"
-          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120 ldap gigaset
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap up -d --no-build --wait --wait-timeout 120 ldap gigaset
           python -m tests.compose_smoke
+      - name: Rotate admin password and verify persistence
+        env:
+          SMOKE_PASSWORD: synthetic-compose-test-password
+        run: |
+          python -m tests.admin_password_smoke change
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" restart admin
+          python -m tests.admin_password_smoke verify
       - name: Cleanup
         if: always()
-        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile polycom down
+        run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" --profile ldap down

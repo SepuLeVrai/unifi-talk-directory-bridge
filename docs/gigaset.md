@@ -37,4 +37,4 @@ Protocol mapping is based on publicly available implementations:
 - [tigerxy/OnlineTelefonbuch](https://github.com/tigerxy/OnlineTelefonbuch)
 - [Gigaset online directory protocol reference](https://teamwork.gigaset.com/gigawiki/display/GPPPO/Online+directory)
 
-This adapter is independently implemented. The reference implementations differ in pagination details; the bridge uses total matched entries and one-based positions. Actual C-series firmware behavior, authentication, HTTPS, paging and multi-number display must be verified on physical hardware before stable release. No assertion of hardware compatibility is made yet.
+This adapter is independently implemented. The reference implementations differ in pagination details; the bridge uses total matched entries and one-based positions. A C530 IP base has successfully performed reverse number queries against a local deployment in anonymous HTTP mode, each returning one matching entry. Caller-name display on both handsets, manual search, paging, authenticated mode and HTTPS remain to be verified on actual hardware.

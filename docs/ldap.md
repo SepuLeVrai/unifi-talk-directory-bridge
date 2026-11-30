@@ -41,3 +41,7 @@ Suggested settings (not yet tested on physical hardware):
 The `telephoneNumber` attribute carries all distinct numbers. Some older clients may display only one value; hardware qualification is required. The adapter exposes person records with numbers only. Search supports equality, presence, AND/OR/NOT and substring filters; results are bounded to 1000. Other LDAP operations and advanced controls are outside this preview.
 
 References: [Poly UC Software 5.4.1 administrator guide](https://h30434.www3.hp.com/psg/attachments/psg/UC_Platforms/4516/1/Admin_Guide_UCS_5_4_1.pdf), [Ldaptor](https://github.com/twisted/ldaptor).
+
+## Optional Compose service
+
+LDAP is no longer started by default. Enable the ldap profile and set LDAP_HEALTH_HOST=ldap if needed. Polycom local provisioning and Gigaset HTTP/XML do not require LDAP. See [Docker deployment](docker.md).

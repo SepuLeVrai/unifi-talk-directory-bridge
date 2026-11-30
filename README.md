@@ -2,11 +2,11 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** synchronization worker and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. An authenticated administration UI is available as a development preview. Docker Compose packaging is available as a development preview; actual NAS deployment remains to be qualified. See [qualification and release gates](docs/qualification.md) for automated and physical-device acceptance criteria.
+**Development status:** release candidate. A Synology Docker deployment has demonstrated directory transfers on Polycom VVX 500 and SoundPoint IP450, and successful Gigaset C530 IP reverse-query responses. Phone-side contact installation, caller name display, periodic polling and the new deployment/password editor remain qualification items.
 
 ## Intended architecture
 
-UniFi Talk (authoritative contacts) -> HTTPS session -> local SQLite snapshot -> LDAP and Gigaset HTTP/XML adapters.
+UniFi Talk (authoritative contacts) -> HTTPS session -> local SQLite snapshot -> Gigaset HTTP/XML, Polycom directory provisioning and optional LDAP adapters.
 
 - Use a dedicated local UniFi OS account with Talk View Only access.
 - Read only `GET /proxy/talk/api/contacts`. The login operation creates a session; no contacts or PBX settings are written.
@@ -62,7 +62,7 @@ Run `python -m bridge.admin` (default loopback port 8081) for the authenticated 
 
 ## Docker Compose development preview
 
-See [Docker deployment and security settings](docs/docker.md) for the shared image, four services, persistent data and isolated credentials. Build with `docker compose build sync` and start with `docker compose up -d --no-build` after preparing private configuration. The default host bindings are loopback only; TLS or explicit plaintext opt-in is required. LDAP and Gigaset authentication is enabled by default and can be independently disabled for restricted trusted networks. Admin and Talk authentication remain mandatory. Hardware qualification is pending.
+See [Docker deployment and security settings](docs/docker.md) for the shared image, four default services (sync, admin, Gigaset and Polycom), optional LDAP, persistent data and isolated credentials. Build with `docker compose build sync` and start with `docker compose up -d --no-build` after preparing private configuration. The default host bindings are loopback only; TLS or explicit plaintext opt-in is required. LDAP and Gigaset authentication is enabled by default and can be independently disabled for restricted trusted networks. Admin and Talk authentication remain mandatory. See the [qualification matrix](docs/qualification.md) for observed hardware behavior and outstanding checks.
 
 The Talk contacts endpoint is an unofficial interface and may change with software updates. Client protocol behavior and actual hardware compatibility must be tested before a stable release. If a future update changes the response, the bridge should preserve its last valid snapshot rather than publish a partial or invalid directory.
 
@@ -79,4 +79,6 @@ Unofficial community project, not affiliated with Ubiquiti, Poly or Gigaset.
 
 The administration UI includes a local activity journal and a Directory clients view for observing directory requests by source address, assigning device labels and distinguishing name and number searches. See [Administration UI](docs/admin.md) for retention and network-observation limits.
 
-Optional Polycom local directory provisioning (VVX and SoundPoint IP450/IP650): see [Polycom provisioning](docs/polycom.md). This adapter is disabled by default and does not provide SIP or firmware provisioning.
+Optional Polycom local directory provisioning (VVX and SoundPoint IP450/IP650): see [Polycom provisioning](docs/polycom.md). This adapter is enabled by default and does not provide SIP or firmware provisioning. LDAP remains available with the optional ldap profile.
+
+Synology Container Manager users: see [named project migration](docs/docker.md#synology-container-manager-project) and [release notes](CHANGELOG.md). Administration password rotation is available as an explicit opt-in with a writable admin-only config mount.

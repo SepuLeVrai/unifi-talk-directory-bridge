@@ -41,6 +41,7 @@ services:
 
   ldap:
     <<: *common
+    profiles: ["ldap"]
     command: ["python", "-m", "bridge.ldap_service"]
     environment:
       <<: *environment
@@ -102,11 +103,13 @@ services:
       ADMIN_ALLOW_PLAINTEXT: "${ADMIN_ALLOW_PLAINTEXT:-0}"
       ADMIN_TLS_CERT: "${ADMIN_TLS_CERT:-}"
       ADMIN_TLS_KEY: "${ADMIN_TLS_KEY:-}"
-      LDAP_HEALTH_HOST: ldap
+      ADMIN_PASSWORD_CHANGE: "${ADMIN_PASSWORD_CHANGE:-0}"
+      LDAP_HEALTH_HOST: "${LDAP_HEALTH_HOST:-}"
+      POLYCOM_HEALTH_HOST: polycom
       GIGASET_HEALTH_HOST: gigaset
     volumes:
       - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
-      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/admin:/run/config:ro"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/admin:/run/config:${ADMIN_CONFIG_MODE:-ro}"
     ports:
       - "${ADMIN_BIND_ADDRESS:-127.0.0.1}:${ADMIN_HOST_PORT:-8081}:8081"
     healthcheck:
@@ -118,7 +121,6 @@ services:
 
   polycom:
     <<: *common
-    profiles: ["polycom"]
     command: ["python", "-m", "bridge.polycom_service"]
     environment:
       <<: *environment
