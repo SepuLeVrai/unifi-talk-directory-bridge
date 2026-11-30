@@ -10,7 +10,7 @@ from ldaptor.protocols.ldap.ldapserver import LDAPServer
 from twisted.internet.protocol import ServerFactory
 from twisted.protocols.policies import TimeoutMixin
 
-from .activity import record
+from .activity import record, record_connection
 from .auth import auth_required
 from .cache import Cache
 from .directory import Directory, fold, digits
@@ -85,6 +85,35 @@ def match_filter(f, attrs, depth=0):
     raise ValueError("Unsupported LDAP filter")
 
 
+def search_kind(f, depth=0):
+    if depth > 16:
+        return "other"
+    if isinstance(f, (ldap.LDAPFilter_and, ldap.LDAPFilter_or)):
+        kinds = {search_kind(child, depth + 1) for child in f}
+        if "mixed" in kinds or {"name", "number"} <= kinds:
+            return "mixed"
+        if "number" in kinds:
+            return "number"
+        if "name" in kinds:
+            return "name"
+        return "other" if "other" in kinds else "browse"
+    if isinstance(f, ldap.LDAPFilter_not):
+        return search_kind(f.value, depth + 1)
+    if isinstance(f, ldap.LDAPFilter_present):
+        return "browse"
+    if isinstance(f, ldap.LDAPFilter_equalityMatch):
+        attr = as_text(f.attributeDesc).casefold()
+    elif isinstance(f, ldap.LDAPFilter_substrings):
+        attr = as_text(f.type).casefold()
+    else:
+        return "other"
+    if attr in ("telephonenumber", "mobile", "homephone"):
+        return "number"
+    if attr in ("cn", "sn", "givenname", "o", "displayname"):
+        return "name"
+    return "browse" if attr == "objectclass" else "other"
+
+
 def select_attrs(attrs, requested, types_only):
     names = {as_text(k).casefold() for k in requested}
     return [(k.encode(), [] if types_only else [v.encode("utf-8") for v in values])
@@ -98,6 +127,7 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
     def connectionMade(self):
         super().connectionMade()
         self.setTimeout(60)
+        record_connection(self.factory.directory.cache, "ldap", self.transport.getPeer().host)
 
     def connectionLost(self, reason):
         self.setTimeout(None)
@@ -155,9 +185,14 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
         code = result.resultCode
         # Root DSE capability discovery is not a contact search.
         action = "discovery" if request.baseObject in (b"", "") else "search"
+        try:
+            kind = search_kind(request.filter) if action == "search" else None
+        except (ValueError, UnicodeError, RecursionError):
+            kind = "other" if action == "search" else None
         record(self.factory.directory.cache, "ldap", action,
                "success" if code == 0 else "limited" if code == 4 else "denied" if code == 50 else "failure",
-               source=self.transport.getPeer().host, code=code, count=count)
+               source=self.transport.getPeer().host, code=code, count=count,
+               query_kind=kind)
         return result
 
     def _search(self, request, controls, reply):

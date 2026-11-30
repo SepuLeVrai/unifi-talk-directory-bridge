@@ -14,7 +14,7 @@ import ssl
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
-from .activity import recent
+from .activity import recent, clients, set_alias
 from .cache import Cache
 from .directory import Directory
 from .scheduling import Plan, PlanStore, schedule_status
@@ -49,14 +49,15 @@ def e(value):
     return escape(str(value), quote=True)
 
 
-def page(title, active, body):
+def page(title, active, body, *, auto_refresh=False):
     links = [("/", "Dashboard"), ("/contacts", "Contacts"),
-             ("/synchronization", "Synchronization"), ("/activity", "Activity"), ("/about", "Settings / About")]
+             ("/synchronization", "Synchronization"), ("/clients", "Directory clients"), ("/activity", "Activity"), ("/about", "Settings / About")]
     nav = "".join('<a href="' + path + '"' + (' aria-current="page"' if path == active else "")
                   + ">" + label + "</a>" for path, label in links)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            "<title>" + e(title) + " | Directory Bridge</title><style>" + CSS + "</style></head>"
+            "<title>" + e(title) + " | Directory Bridge</title><style>" + CSS + "</style>"
+            + ('<script src="/assets/activity.js" defer></script>' if auto_refresh else "") + "</head>"
             '<body><header><strong>UniFi Talk Directory Bridge</strong>'
             '<small>Read-only contact directory</small><nav>' + nav + "</nav></header>"
             "<main><h1>" + e(title) + "</h1>" + body
@@ -65,7 +66,7 @@ def page(title, active, body):
 
 
 def detail(label, value):
-    return "<dt>" + e(label) + "</dt><dd>" + e(value if value is not None else "—") + "</dd>"
+    return "<dt>" + e(label) + "</dt><dd>" + e(value if value is not None else "-") + "</dd>"
 
 
 def metric(label, value, style=""):
@@ -75,8 +76,48 @@ def metric(label, value, style=""):
 
 def timestamp(value, zone):
     if not value:
-        return "—"
+        return "-"
     return datetime.fromisoformat(value).astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def activity_time(value, zone):
+    if not value:
+        return "-"
+    return '<time datetime="' + e(value) + '">' + e(timestamp(value, zone)) + '</time>'
+
+
+# Same-origin script only. Render browser-local time and poll by reloading
+# read-only pages. Stop while a filter has focus or is being edited.
+ACTIVITY_JS = b"""
+document.querySelectorAll('time[datetime]').forEach(t => {
+    const d = new Date(t.dateTime);
+    if (!Number.isNaN(d.getTime())) {
+        t.textContent = d.toLocaleString(undefined, {
+            year:'numeric', month:'2-digit', day:'2-digit',
+            hour:'2-digit', minute:'2-digit', second:'2-digit', timeZoneName:'short'
+        });
+    }
+});
+const toggle = document.getElementById('live-refresh');
+if (toggle) {
+    toggle.checked = sessionStorage.getItem('directory-live-refresh') !== 'off';
+    toggle.addEventListener('change', () => {
+        sessionStorage.setItem('directory-live-refresh', toggle.checked ? 'on' : 'off');
+    });
+    let editing = false;
+    document.querySelectorAll('form').forEach(f => f.addEventListener('input', () => { editing = true; }));
+    setInterval(() => {
+        if (toggle.checked && !document.hidden && !editing &&
+            !document.activeElement?.closest('form')) {
+            location.reload();
+        }
+    }, 5000);
+}
+"""
+
+
+def live_controls():
+    return '<label><input id="live-refresh" type="checkbox" checked> Auto refresh (5 seconds)</label><p class="muted">Times use your browser time zone when JavaScript is available.</p>'
 
 
 def csrf_field(token):
@@ -152,7 +193,7 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                         "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; form-action 'self'; "
                          "frame-ancestors 'none'; base-uri 'none'")
         for key, value in (headers or {}).items():
             self.send_header(key, value)
@@ -166,8 +207,8 @@ class AdminHandler(BaseHTTPRequestHandler):
                      headers={"WWW-Authenticate": 'Basic realm="Directory administration", charset="UTF-8"'})
         return False
 
-    def html(self, title, active, body, status=200):
-        self.respond(status, page(title, active, body), "text/html; charset=utf-8")
+    def html(self, title, active, body, status=200, *, auto_refresh=False):
+        self.respond(status, page(title, active, body, auto_refresh=auto_refresh), "text/html; charset=utf-8")
 
     def do_GET(self):
         if not self.authenticate():
@@ -185,6 +226,12 @@ class AdminHandler(BaseHTTPRequestHandler):
                 self.synchronization(target.query)
             elif target.path == "/activity":
                 self.activity(target.query)
+            elif target.path == "/clients":
+                self.client_list()
+            elif target.path == "/clients/edit":
+                self.client_edit(target.query)
+            elif target.path == "/assets/activity.js":
+                self.respond(200, ACTIVITY_JS, "text/javascript; charset=utf-8")
             elif target.path == "/about":
                 self.about()
             elif target.path == "/export.vcf":
@@ -234,7 +281,7 @@ class AdminHandler(BaseHTTPRequestHandler):
         body += '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Organization</th><th>Phone numbers</th></tr></thead><tbody>'
         for contact in records[:PAGE_SIZE]:
             numbers = "<br>".join(e(p.dial) + (" <small>(" + e(p.label) + ")</small>" if p.label else "") for p in contact.phones)
-            body += "<tr><td>" + e(contact.name or "Unnamed contact") + "</td><td>" + e(contact.organization) + "</td><td>" + (numbers or "—") + "</td></tr>"
+            body += "<tr><td>" + e(contact.name or "Unnamed contact") + "</td><td>" + e(contact.organization) + "</td><td>" + (numbers or "-") + "</td></tr>"
         if not records:
             body += '<tr><td colspan="3">No matching contacts.</td></tr>'
         body += "</tbody></table></div><p class=\"row\">"
@@ -279,23 +326,69 @@ class AdminHandler(BaseHTTPRequestHandler):
         if service not in ("all", "sync", "ldap", "gigaset"):
             raise ValueError("Invalid service")
         zone = self.server.store.get()[0].timezone
+        source = params.get("source", [""])[0]
         body = '<section class="panel"><form class="row" method="get" action="/activity"><label for="service">Service</label><select name="service" id="service">'
         for value, label in (("all", "All services"), ("sync", "Talk synchronization"), ("ldap", "LDAP"), ("gigaset", "Gigaset")):
             body += '<option value="' + value + '"' + (" selected" if value == service else "") + ">" + label + "</option>"
-        body += '</select><button>Filter / Refresh</button></form>'
-        body += '<p class="muted">Most recent 100 protocol events. No search text, contact payloads or credentials are recorded. TCP-only health probes are excluded.</p>'
-        body += '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Service</th><th>Source IP</th><th>Operation</th><th>Result</th><th>Code</th><th>Records</th></tr></thead><tbody>'
-        rows = recent(self.server.directory.cache, service=service)
+        body += '</select><label for="source">Source IP</label><input id="source" name="source" maxlength="64" value="' + e(source) + '"><button>Filter / Refresh</button></form>'
+        body += live_controls()
+        body += '<p class="muted">Most recent 100 matching events. No search text, contact payloads or credentials are recorded. Loopback and configured dashboard probes are excluded from connection events.</p>'
+        body += '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Service</th><th>Source IP</th><th>Operation</th><th>Search type</th><th>Result</th><th>Code</th><th>Records</th></tr></thead><tbody>'
+        rows = recent(self.server.directory.cache, service=service, source=source or None)
         for event in rows:
             result = event["outcome"] + (" (" + event["reason"] + ")" if event["reason"] else "")
             style = "good" if event["outcome"] == "success" else "warning" if event["outcome"] in ("failure", "denied", "limited") else ""
-            values = [timestamp(event["timestamp"], zone), event["service"], event["source"], event["action"]]
-            body += "<tr>" + "".join("<td>" + e(v if v is not None else "—") + "</td>" for v in values)
+            values = [event["service"], event["source"], event["action"], event["query_kind"]]
+            body += "<tr><td>" + activity_time(event["timestamp"], zone) + "</td>"
+            body += "".join("<td>" + e(v if v is not None else "-") + "</td>" for v in values)
             body += '<td class="' + style + '">' + e(result) + "</td>"
-            body += "".join("<td>" + e(v if v is not None else "—") + "</td>" for v in (event["code"], event["result_count"])) + "</tr>"
+            body += "".join("<td>" + e(v if v is not None else "-") + "</td>" for v in (event["code"], event["result_count"])) + "</tr>"
         if not rows:
-            body += '<tr><td colspan="7">No recorded events.</td></tr>'
-        self.html("Activity", "/activity", body + "</tbody></table></div></section>")
+            body += '<tr><td colspan="8">No recorded events.</td></tr>'
+        self.html("Activity", "/activity", body + "</tbody></table></div></section>", auto_refresh=True)
+
+    def client_list(self):
+        rows = clients(self.server.directory.cache)
+        zone = self.server.store.get()[0].timezone
+        body = '<div class="cards">' + metric("Clients", len(rows))
+        body += metric("Searches / 24 h", sum(r["searches_day"] for r in rows))
+        body += metric("Errors / 24 h", sum(r["errors_day"] for r in rows)) + "</div>"
+        body += '<section class="panel">' + live_controls()
+        body += '<p class="muted">Observed source addresses, not verified device identities or online status. NAT can merge clients. Statistics and last activity cover only the retained 1000 events.</p>'
+        body += '<p><a class="button" href="/clients/edit">Add or rename client</a></p>'
+        body += '<div class="table-wrap"><table><thead><tr><th>Client / protocol</th><th>Last seen</th><th>Last TCP connection</th><th>Last bind</th><th>Last search</th><th>Last number search</th><th>Searches 24 h / 7 d</th><th>Errors 24 h</th><th>Actions</th></tr></thead><tbody>'
+        for row in rows:
+            service, source = row["service"], row["source"]
+            query = e(urlencode({"service": service, "source": source}))
+            label = e(row["name"] or source)
+            body += '<tr><td><strong>' + label + '</strong><br><small>' + e(service.upper()) + ' / ' + e(source) + '</small></td>'
+            for key in ("last_seen", "last_connection", "last_bind", "last_search", "last_number"):
+                body += "<td>" + activity_time(row[key], zone) + "</td>"
+            body += '<td>' + e(row["searches_day"]) + ' / ' + e(row["searches_week"]) + '</td><td>' + e(row["errors_day"]) + '</td>'
+            body += '<td><a href="/activity?' + query + '">History</a><br><a href="/clients/edit?' + query + '">Rename</a></td></tr>'
+        if not rows:
+            body += '<tr><td colspan="9">No clients observed. Add a client to label its expected address.</td></tr>'
+        self.html("Directory clients", "/clients", body + "</tbody></table></div></section>", auto_refresh=True)
+
+    def client_edit(self, query="", error=None, status=200):
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
+        service = params.get("service", ["ldap"])[0]
+        source = params.get("source", [""])[0]
+        if service not in ("ldap", "gigaset"):
+            raise ValueError("Invalid service")
+        name = next((r["name"] or "" for r in clients(self.server.directory.cache)
+                     if r["service"] == service and r["source"] == source), "")
+        body = '<section class="panel"><h2>Client label</h2>'
+        if error:
+            body += '<p class="warning" role="alert">' + e(error) + '</p>'
+        body += '<form method="post" action="/clients/alias">' + csrf_field(self.server.csrf)
+        body += '<label for="service">Protocol</label><select id="service" name="service">'
+        for value in ("ldap", "gigaset"):
+            body += '<option value="' + value + '"' + (" selected" if value == service else "") + '>' + value.upper() + '</option>'
+        body += '</select><label for="source">Observed IP address</label><input id="source" name="source" maxlength="64" required value="' + e(source) + '">'
+        body += '<label for="name">Friendly name</label><input id="name" name="name" maxlength="80" value="' + e(name) + '">'
+        body += '<p class="muted">Leave the name empty to remove a label. Labels are local and do not change phone settings.</p><button>Save label</button> <a href="/clients">Cancel</a></form></section>'
+        self.html("Client label", "/clients", body, status)
 
     def about(self):
         body = '<section class="panel"><h2>Runtime settings</h2><dl>'
@@ -309,7 +402,7 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authenticate():
             return
-        if self.path not in ("/sync/request", "/sync/plan"):
+        if self.path not in ("/sync/request", "/sync/plan", "/clients/alias"):
             self.respond(404, b"Not found")
             return
         try:
@@ -333,6 +426,9 @@ class AdminHandler(BaseHTTPRequestHandler):
             if self.path == "/sync/request":
                 self.server.store.request_manual()
                 location = "/synchronization"
+            elif self.path == "/clients/alias":
+                set_alias(self.server.directory.cache, one("service"), one("source"), one("name"))
+                location = "/clients"
             else:
                 current, _ = self.server.store.get()
                 mode = one("mode")
@@ -347,7 +443,10 @@ class AdminHandler(BaseHTTPRequestHandler):
                 location = "/synchronization?saved=1"
             self.respond(303, headers={"Location": location})
         except (ValueError, UnicodeError, OverflowError):
-            self.synchronization(error="Invalid schedule or form. Check days, times, interval and time zone.", status=400)
+            if self.path == "/clients/alias":
+                self.client_edit(error="Invalid protocol, IP address or label.", status=400)
+            else:
+                self.synchronization(error="Invalid schedule or form. Check days, times, interval and time zone.", status=400)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:

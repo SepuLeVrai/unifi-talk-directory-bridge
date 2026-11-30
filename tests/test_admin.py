@@ -50,7 +50,7 @@ class AdminTests(unittest.TestCase):
         return response.status, response.read().decode("utf-8")
 
     def test_all_pages_and_export_require_authentication(self):
-        for path in ("/", "/contacts", "/synchronization", "/about", "/export.vcf"):
+        for path in ("/", "/contacts", "/synchronization", "/about", "/export.vcf", "/clients", "/clients/edit", "/assets/activity.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.get(path, auth=False)[0], 401)
         self.assertEqual(self.post("/sync/request", {"csrf": self.server.csrf}, auth=False)[0], 401)
@@ -103,6 +103,28 @@ class AdminTests(unittest.TestCase):
         self.assertNotIn("(upstream)", body)
         self.assertNotIn("+12025550101", body)
         self.assertIn("failure (upstream)", self.get("/activity?service=sync")[1])
+
+    def test_clients_and_live_activity(self):
+        record(self.directory.cache, "ldap", "connection", "success", source="192.0.2.1")
+        record(self.directory.cache, "ldap", "search", "success", source="192.0.2.1",
+               count=1, query_kind="number")
+        form = {"csrf": self.server.csrf, "service": "ldap", "source": "192.0.2.1", "name": "<Example phone>"}
+        self.assertEqual(self.post("/clients/alias", {**form, "csrf": "wrong"})[0], 403)
+        self.assertEqual(self.post("/clients/alias", form, auth=False)[0], 401)
+        self.assertEqual(self.post("/clients/alias", form)[0], 303)
+        status, body, headers = self.get("/clients")
+        self.assertEqual(status, 200)
+        self.assertIn("&lt;Example phone&gt;", body)
+        self.assertIn("Last number search", body)
+        self.assertIn("/assets/activity.js", body)
+        self.assertIn("script-src 'self'", dict(headers)["Content-Security-Policy"])
+        self.assertIn("5000", self.get("/assets/activity.js")[1])
+        self.assertIn("number", self.get("/activity?source=192.0.2.1")[1])
+        self.assertNotIn("192.0.2.1", self.get("/activity?source=192.0.2.2")[1])
+        self.assertEqual(self.get("/activity?source=invalid")[0], 400)
+        self.assertEqual(self.post("/clients/alias", {**form, "source": "invalid"})[0], 400)
+        self.assertEqual(self.post("/clients/alias", {**form, "name": ""})[0], 303)
+        self.assertNotIn("&lt;Example phone&gt;", self.get("/clients")[1])
 
     def test_vcard_download(self):
         status, body, headers = self.get("/export.vcf")

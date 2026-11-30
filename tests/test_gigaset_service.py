@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 import xml.etree.ElementTree as ET
 
+from bridge.activity import recent
 from bridge.cache import Cache
 from bridge.directory import Directory
 from bridge.gigaset_service import GigasetServer, search_xml
@@ -90,3 +91,21 @@ class GigasetTests(unittest.TestCase):
         response = conn.getresponse()
         self.assertEqual(response.status, 405)
         response.read()
+
+    def test_http_activity_kind(self):
+        server = GigasetServer(("127.0.0.1", 0), self.directory, require_auth=False)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join, 3)
+        self.addCleanup(server.shutdown)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        self.addCleanup(conn.close)
+        for params in ({"ln": "Sample"}, {"hm": "+12025550104"}, {}):
+            conn.request("GET", "/gigaset/search?" + urlencode({"command": "get_list", **params}))
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            response.read()
+        rows = recent(self.directory.cache, service="gigaset")
+        self.assertEqual([r["query_kind"] for r in rows], ["browse", "number", "name"])
+        self.assertNotIn("+12025550104", str(rows))

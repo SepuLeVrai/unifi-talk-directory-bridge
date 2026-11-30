@@ -44,6 +44,7 @@ services:
     command: ["python", "-m", "bridge.ldap_service"]
     environment:
       <<: *environment
+      DIRECTORY_PROBE_HOST: admin
       LDAP_LISTEN: 0.0.0.0
       LDAP_PORT: "1389"
       LDAP_AUTH_REQUIRED: "${LDAP_AUTH_REQUIRED:-1}"
@@ -68,6 +69,7 @@ services:
     command: ["python", "-m", "bridge.gigaset_service"]
     environment:
       <<: *environment
+      DIRECTORY_PROBE_HOST: admin
       GIGASET_LISTEN: 0.0.0.0
       GIGASET_PORT: "8080"
       GIGASET_USERNAME: "${GIGASET_USERNAME:-reader}"

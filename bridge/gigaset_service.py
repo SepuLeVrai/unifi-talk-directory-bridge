@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import xml.etree.ElementTree as ET
 
-from .activity import record
+from .activity import record, record_connection
 from .auth import auth_required
 from .cache import Cache
 from .directory import Directory, digits, fold, parse_number
@@ -174,6 +174,7 @@ class GigasetServer(HTTPServer):
     def get_request(self):
         conn, addr = super().get_request()
         conn.settimeout(10)
+        record_connection(self.directory.cache, "gigaset", addr[0])
         return conn, addr
 
     def handle_error(self, request, client_address):
@@ -201,7 +202,7 @@ class GigasetHandler(BaseHTTPRequestHandler):
             return False
         return hmac.compare_digest(supplied, self.server.expected)
 
-    def send_body(self, status, body, content_type="text/plain; charset=utf-8", challenge=False):
+    def send_body(self, status, body, content_type="text/plain; charset=utf-8", challenge=False, query_kind=None):
         outcome = "success" if status == 200 else "denied" if status in (401, 403, 405) else "failure"
         count = None
         if status == 200 and content_type.startswith("text/xml"):
@@ -215,7 +216,7 @@ class GigasetHandler(BaseHTTPRequestHandler):
                 outcome = "failure"
         record(self.server.directory.cache, "gigaset",
                "search" if self.command == "GET" else "write",
-               outcome, source=self.client_address[0], code=status, count=count)
+               outcome, source=self.client_address[0], code=status, count=count, query_kind=query_kind)
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -232,6 +233,7 @@ class GigasetHandler(BaseHTTPRequestHandler):
         if len(self.path) > 4096:
             self.send_body(414, b"Request too long")
             return
+        query_kind = None
         try:
             target = urlsplit(self.path)
             if target.path != "/gigaset/search":
@@ -240,13 +242,18 @@ class GigasetHandler(BaseHTTPRequestHandler):
             args = parse_qs(target.query, keep_blank_values=True, max_num_fields=40)
             if any(len(values) != 1 for values in args.values()):
                 raise ValueError("Duplicate query parameter")
-            data = search_xml(self.server.directory, {k: v[0] for k, v in args.items()})
+            params = {k: v[0] for k, v in args.items()}
+            number = params.get("hm", "") not in ("", "*")
+            name = any(params.get(k, "") not in ("", "*") for k in ("ln", "fn", "cpn"))
+            query_kind = ("mixed" if name and number else "number" if number else
+                          "name" if name else "browse") if params.get("command") == "get_list" else "other"
+            data = search_xml(self.server.directory, params)
         except ValueError:
             data = error_xml(2, "Invalid query")
         except Exception:
             self.send_body(503, error_xml(6, "Service unavailable"), "text/xml; charset=utf-8")
             return
-        self.send_body(200, data, "text/xml; charset=utf-8")
+        self.send_body(200, data, "text/xml; charset=utf-8", query_kind=query_kind)
 
     def do_POST(self):
         self.send_body(405, b"Read-only endpoint")

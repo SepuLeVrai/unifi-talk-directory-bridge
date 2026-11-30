@@ -78,10 +78,20 @@ class Cache:
                     result_count INTEGER,
                     reason TEXT
                 );
+                CREATE TABLE IF NOT EXISTS client_aliases (
+                    service TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    PRIMARY KEY(service, source)
+                );
                 CREATE TABLE IF NOT EXISTS metadata (
                     key TEXT PRIMARY KEY, value TEXT NOT NULL
                 );
             """)
+            # Serialise the additive migration across concurrently starting services.
+            db.execute("BEGIN IMMEDIATE")
+            if "query_kind" not in {row[1] for row in db.execute("PRAGMA table_info(activity)")}:
+                db.execute("ALTER TABLE activity ADD COLUMN query_kind TEXT")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)

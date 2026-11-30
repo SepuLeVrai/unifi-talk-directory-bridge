@@ -119,3 +119,9 @@ class OptionalAuthTests(unittest.TestCase):
         self.assertEqual(sum(r["action"] == "search" and r["result_count"] == 1 for r in rows), 2)
         self.assertEqual(sum(r["action"] == "discovery" and r["outcome"] == "success" for r in rows), 2)
         self.assertTrue(any(r["action"] == "bind" and r["outcome"] == "success" for r in rows))
+        with Connection(server, receive_timeout=3, auto_bind=True) as conn:
+            self.assertTrue(conn.search(BASE_DN, "(telephoneNumber=+12025550101)", attributes=["cn"]))
+            self.assertTrue(conn.search(BASE_DN, "(sn=Example)", attributes=["cn"]))
+        searches = [r for r in recent(self.cache, service="ldap") if r["action"] == "search"]
+        self.assertEqual([r["query_kind"] for r in searches[:2]], ["name", "number"])
+        self.assertNotIn("+12025550101", str(searches))

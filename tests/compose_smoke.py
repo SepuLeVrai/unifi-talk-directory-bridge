@@ -36,6 +36,10 @@ def main():
     contacts = get(8081, "/contacts", "admin", secret).decode()
     assert "Example" in contacts and "+12025550101" in contacts
     assert b"+12025550101" in get(8081, "/export.vcf", "admin", secret)
+    activity = get(8081, "/activity", "admin", secret).decode()
+    assert "Search type" in activity and "name" in activity
+    clients = get(8081, "/clients", "admin", secret).decode()
+    assert "Last number search" in clients and "LDAP" in clients and "GIGASET" in clients
     print("Compose protocol smoke checks passed")
 
 

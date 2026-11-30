@@ -76,3 +76,5 @@ The Talk contacts endpoint is an unofficial interface and may change with softwa
 Only fictional examples and synthetic test data belong in this repository. Never commit live contact exports, network configuration, credentials, cookies, private CA keys or database files. The software is intended for local trusted networks; do not expose legacy directory endpoints to the Internet.
 
 Unofficial community project, not affiliated with Ubiquiti, Poly or Gigaset.
+
+The administration UI includes a local activity journal and a Directory clients view for observing directory requests by source address, assigning device labels and distinguishing name and number searches. See [Administration UI](docs/admin.md) for retention and network-observation limits.
