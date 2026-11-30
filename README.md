@@ -1,1 +1,62 @@
-# unifi-talk-directory-bridge
+# UniFi Talk Directory Bridge
+
+A self-hosted, read-only contact directory bridge for legacy SIP phones.
+
+**Development status:** initial synchronization foundation. LDAP, the Gigaset online directory adapter, the administration UI and a production Docker deployment are not implemented or hardware-qualified yet.
+
+## Intended architecture
+
+UniFi Talk (authoritative contacts) -> HTTPS session -> local SQLite snapshot -> LDAP and Gigaset HTTP/XML adapters.
+
+- Use a dedicated local UniFi OS account with Talk View Only access.
+- Read only `GET /proxy/talk/api/contacts`. The login operation creates a session; no contacts or PBX settings are written.
+- Do not query the users endpoint, which may contain SIP credentials.
+- Retain the previous snapshot if authentication, network access or data validation fails.
+- Keep the gateway's TLS certificate trusted using the system CA bundle or a supplied CA file.
+- No installation or modifications on the UniFi console.
+
+## Current foundation
+
+Python 3.12+, standard library only. Run the unit tests with:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+A one-shot synchronization command is available for controlled development testing. Create a private configuration directory outside this repository, restrict its permissions, and provide these environment variables locally:
+
+| Variable | Meaning |
+| --- | --- |
+| TALK_URL | HTTPS base URL, e.g. https://talk.example.test |
+| TALK_USERNAME | Dedicated local read-only service account |
+| TALK_PASSWORD_FILE | Path to a private password file |
+| TALK_CA_FILE | Optional PEM CA bundle for the console |
+| DIRECTORY_DB | Path to the private SQLite database |
+
+```sh
+python -m bridge
+```
+
+This command is not yet a complete directory service. Do not expose the SQLite file or credentials to clients. Keep runtime files and configuration outside version control.
+
+## Planned V1
+
+- Scheduled synchronization (configurable, default five minutes), bounded retry and stale-cache status.
+- Read-only LDAP adapter with Polycom SoundPoint IP and VVX configuration examples.
+- Gigaset online directory adapter compatible with custom providers.
+- Multi-number contacts, configurable international normalization, name/number lookup.
+- Authenticated administration UI, manual synchronization and vCard export.
+- Docker Compose deployment, health checks, tests with synthetic fixtures and hardware qualification.
+
+The Talk contacts endpoint is an unofficial interface and may change with software updates. Client protocol behavior and actual hardware compatibility must be tested before a stable release. If a future update changes the response, the bridge should preserve its last valid snapshot rather than publish a partial or invalid directory.
+
+## References
+
+- [Gigaset online directory reference implementation (MIT)](https://github.com/bseibold/gigaset-online-directory)
+- [Ldaptor LDAP library documentation](https://ldaptor.readthedocs.io/)
+
+## Privacy
+
+Only fictional examples and synthetic test data belong in this repository. Never commit live contact exports, network configuration, credentials, cookies, private CA keys or database files. The software is intended for local trusted networks; do not expose legacy directory endpoints to the Internet.
+
+Unofficial community project, not affiliated with Ubiquiti, Poly or Gigaset.

@@ -1,0 +1,100 @@
+"""Validate and replace contact snapshots transactionally."""
+import sqlite3
+from datetime import datetime, timezone
+
+
+class InvalidSnapshot(ValueError):
+    pass
+
+
+def _field(obj, key):
+    value = obj.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise InvalidSnapshot("Invalid contact field: " + key)
+    return value.strip()
+
+
+def normalize_snapshot(data):
+    """Keep only directory fields; do not persist arbitrary API attributes."""
+    if not isinstance(data, list):
+        raise InvalidSnapshot("Expected a contact array")
+    contacts = []
+    seen = set()
+    for item in data:
+        if not isinstance(item, dict):
+            raise InvalidSnapshot("Expected a contact object")
+        uid = _field(item, "uuid")
+        if not uid or uid in seen:
+            raise InvalidSnapshot("Missing or duplicate contact identifier")
+        seen.add(uid)
+        numbers = item.get("phone_numbers")
+        if not isinstance(numbers, list):
+            raise InvalidSnapshot("Expected phone number array")
+        phones = []
+        for number in numbers:
+            if not isinstance(number, dict):
+                raise InvalidSnapshot("Expected phone number object")
+            did = _field(number, "did")
+            label = _field(number, "label")
+            if did:
+                phones.append((did, label))
+        contacts.append((
+            uid, _field(item, "first_name"), _field(item, "last_name"),
+            _field(item, "organization"), _field(item, "title"), phones
+        ))
+    return contacts
+
+
+class Cache:
+    def __init__(self, path):
+        self.path = path
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS contacts (
+                    uid TEXT PRIMARY KEY,
+                    first_name TEXT NOT NULL,
+                    last_name TEXT NOT NULL,
+                    organization TEXT NOT NULL,
+                    title TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS phone_numbers (
+                    uid TEXT NOT NULL REFERENCES contacts(uid) ON DELETE CASCADE,
+                    ordinal INTEGER NOT NULL,
+                    did TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    PRIMARY KEY(uid, ordinal)
+                );
+                CREATE TABLE IF NOT EXISTS metadata (
+                    key TEXT PRIMARY KEY, value TEXT NOT NULL
+                );
+            """)
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.execute("PRAGMA foreign_keys = ON")
+        return db
+
+    def replace(self, raw, *, allow_empty=False):
+        contacts = normalize_snapshot(raw)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+            if previous and not contacts and not allow_empty:
+                raise InvalidSnapshot("Refusing to replace a populated snapshot with an empty response")
+            db.execute("DELETE FROM contacts")
+            for uid, first, last, organization, title, phones in contacts:
+                db.execute("INSERT INTO contacts VALUES (?, ?, ?, ?, ?)",
+                           (uid, first, last, organization, title))
+                db.executemany("INSERT INTO phone_numbers VALUES (?, ?, ?, ?)",
+                               [(uid, i, did, label) for i, (did, label) in enumerate(phones)])
+            db.execute("INSERT OR REPLACE INTO metadata VALUES (?, ?)",
+                       ("last_success", datetime.now(timezone.utc).isoformat()))
+        return len(contacts)
+
+    def status(self):
+        with self.connect() as db:
+            count = db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+            row = db.execute("SELECT value FROM metadata WHERE key = 'last_success'").fetchone()
+            return {"contacts": count, "last_success": row[0] if row else None}
