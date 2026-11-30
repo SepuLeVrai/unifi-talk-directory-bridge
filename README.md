@@ -2,7 +2,7 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** synchronization worker and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. An authenticated administration UI is available as a development preview. Docker Compose packaging is available as a development preview; actual NAS deployment remains to be qualified.
+**Development status:** synchronization worker and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. An authenticated administration UI is available as a development preview. Docker Compose packaging is available as a development preview; actual NAS deployment remains to be qualified. See [qualification and release gates](docs/qualification.md) for automated and physical-device acceptance criteria.
 
 ## Intended architecture
 

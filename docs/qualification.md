@@ -1,0 +1,30 @@
+# Qualification and release gates
+
+This project is an unofficial bridge to the private UniFi Talk contacts API. Automated qualification uses only synthetic contacts, dedicated test credentials and temporary certificates; it does not connect to a real console.
+
+## Automated gates
+
+- Unit and protocol integration tests: `python -m unittest discover -s tests -v`.
+- Real HTTPS test console: login cookie, CSRF rotation, session reuse, one reauthentication on expiry, rejection of untrusted certificates and redirects.
+- End-to-end integration: manual refresh through the authenticated administration UI, contact retrieval over trusted HTTPS, SQLite update, live LDAPS, Gigaset HTTPS/XML and VCF output.
+- Failure and recovery: HTTP 503, structurally invalid response and unexpected empty response preserve the prior snapshot; recovery updates all readers and removes obsolete numbers.
+- Docker integration: build and run all four services, exercise real authenticated LDAP and HTTP requests, restart containers and verify persistent data.
+
+The end-to-end tests require OpenSSL to generate a temporary self-signed test certificate. The Docker smoke test uses explicitly enabled loopback plaintext for the simulated legacy clients; the separate HTTPS integration suite verifies TLS on all adapters. Inspect CI results for the exact commit; the presence of a test is not proof it passed.
+
+## Local deployment checklist
+
+1. Prepare private configuration/data directories and a Talk View Only account. Confirm a trusted TLS certificate with matching hostname for the console.
+2. Build and start all four services on a compatible Docker host.
+3. Confirm the first synchronization succeeds and the expected contact count is present. Check the schedule and time zone.
+4. Confirm authenticated admin access, contact search and VCF export.
+5. Limit phone listeners to the required private networks. Verify certificate support, or explicitly opt in to isolated legacy plaintext.
+6. Back up each telephone configuration before importing minimal directory settings. Verify name search, multiple numbers, number dialing, and existing SIP calls.
+7. Verify Gigaset custom-provider authentication, forward lookup, paging and dialing on the actual base station.
+8. Confirm manual refresh, scheduled refresh, service restart and cache continuity without interrupting existing telephony.
+
+## Remaining limitations
+
+Real UniFi OS certificate deployment, actual NAS permissions and network behavior, and physical telephone interoperability must be verified before a stable release. Older firmware may not support the same TLS versions, authentication behavior, LDAP controls or multi-value number display. Do not modify an existing telephone's SIP configuration to qualify the directory.
+
+A structurally valid but incomplete nonempty upstream contact list cannot be distinguished reliably from legitimate deletions. Back up the private cache and never publish real contact payloads, secrets, configuration exports or logs containing personal information.
