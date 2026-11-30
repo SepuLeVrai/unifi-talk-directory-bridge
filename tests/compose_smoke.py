@@ -1,0 +1,39 @@
+"""Exercise all four containers against fictional, preseeded data."""
+import base64
+import os
+import urllib.request
+import xml.etree.ElementTree as ET
+
+from ldap3 import Connection, Server
+
+from bridge.ldap_service import BASE_DN, BIND_DN
+
+
+def get(port, path, username, password):
+    token = base64.b64encode((username + ":" + password).encode()).decode()
+    request = urllib.request.Request("http://127.0.0.1:" + str(port) + path,
+                                     headers={"Authorization": "Basic " + token})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.read()
+
+
+def main():
+    secret = os.environ["SMOKE_PASSWORD"]
+    with Connection(Server("127.0.0.1", port=1389), user=BIND_DN,
+                    password=secret, auto_bind=True, receive_timeout=5) as ldap:
+        assert ldap.search(BASE_DN, "(sn=Example)", attributes=["telephoneNumber"])
+        assert "+12025550101" in ldap.entries[0].telephoneNumber.values
+
+    body = get(8080, "/gigaset/search?command=get_list&ln=Example", "reader", secret)
+    assert ET.fromstring(body).findtext("entry/hm") == "+12025550101"
+    page = get(8081, "/", "admin", secret).decode()
+    assert page.count("TCP reachable") == 2
+    assert "Cached directory" in page
+    contacts = get(8081, "/contacts", "admin", secret).decode()
+    assert "Example" in contacts and "+12025550101" in contacts
+    assert b"+12025550101" in get(8081, "/export.vcf", "admin", secret)
+    print("Compose protocol smoke checks passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import secrets
+import socket
 import ssl
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
@@ -79,6 +80,17 @@ def timestamp(value, zone):
 
 def csrf_field(token):
     return '<input type="hidden" name="csrf" value="' + e(token) + '">'
+
+
+def adapter_reachability(host, port):
+    """TCP listener check, not an authenticated directory transaction."""
+    if not host:
+        return "Not configured"
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            return "TCP reachable"
+    except OSError:
+        return "TCP unavailable"
 
 
 def refresh_form(token):
@@ -199,7 +211,10 @@ class AdminHandler(BaseHTTPRequestHandler):
         body += detail("Manual request", "Queued" if state["manual_pending"] else "None")
         body += detail("Last error category", state["last_error"]) + "</dl>"
         body += refresh_form(self.server.csrf) + '<p class="muted">Upstream status reflects the last attempt, not a live connectivity probe.</p></section>'
-        body += '<section class="panel"><h2>Directory adapters</h2><p>LDAP / LDAPS and Gigaset HTTP/XML use the same persistent cache. Live adapter health checks will be added with deployment packaging.</p><a href="/contacts">Browse directory</a></section>'
+        body += '<section class="panel"><h2>Directory adapters</h2><dl>'
+        body += detail("LDAP / LDAPS", adapter_reachability(os.environ.get("LDAP_HEALTH_HOST"), 1389))
+        body += detail("Gigaset HTTP/XML", adapter_reachability(os.environ.get("GIGASET_HEALTH_HOST"), 8080))
+        body += '</dl><p class="muted">TCP reachability only; authenticated protocol health is not implied.</p><a href="/contacts">Browse directory</a></section>'
         self.html("Dashboard", "/", body)
 
     def contacts(self, query):

@@ -24,7 +24,7 @@ Run `python -m bridge.admin`. Open the local listener in a browser, for example 
 - Synchronization: manual request and persistent calendar, periodic or manual-only settings. Multiple weekdays and times are supported, with IANA time zones and no restart needed. The worker checks for manual requests every five seconds.
 - Settings / About: non-sensitive runtime settings and project information.
 
-The dashboard reports the last synchronization outcome, not a live upstream connection test. It does not yet probe the LDAP and Gigaset listeners. Full historical logs, a credential editor, and a manual theme switch are outside this preview. The periodic worker must be running for a queued synchronization request to execute.
+The dashboard reports the last synchronization outcome, not a live upstream connection test. With Docker Compose it probes TCP reachability of the LDAP and Gigaset listeners; this does not prove successful authenticated directory queries. Full historical logs, a credential editor, and a manual theme switch are outside this preview. The periodic worker must be running for a queued synchronization request to execute.
 
 All write actions are local schedule updates or queued refresh requests and use a CSRF token; the UI never edits Talk contacts. Contact output is HTML-escaped; request logs are disabled. TLS compatibility and deployment packaging will be qualified separately.
 

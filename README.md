@@ -2,7 +2,7 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** synchronization worker and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. An authenticated administration UI is available as a development preview. Production Docker deployment is pending.
+**Development status:** synchronization worker and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. An authenticated administration UI is available as a development preview. Docker Compose packaging is available as a development preview; actual NAS deployment remains to be qualified.
 
 ## Intended architecture
 
@@ -60,8 +60,9 @@ See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides au
 
 Run `python -m bridge.admin` (default loopback port 8081) for the authenticated dashboard, searchable contacts, manual synchronization, editable schedule and vCard export. See [administration setup](docs/admin.md). The web service shares the local SQLite cache and never edits Talk contacts.
 
-## Planned V1
-- Docker Compose deployment, health checks, tests with synthetic fixtures and hardware qualification.
+## Docker Compose development preview
+
+See [Docker deployment and security settings](docs/docker.md) for the shared image, four services, persistent data and isolated credentials. Build with `docker compose build sync` and start with `docker compose up -d --no-build` after preparing private configuration. The default host bindings are loopback only; TLS or explicit plaintext opt-in is required. Hardware qualification is pending.
 
 The Talk contacts endpoint is an unofficial interface and may change with software updates. Client protocol behavior and actual hardware compatibility must be tested before a stable release. If a future update changes the response, the bridge should preserve its last valid snapshot rather than publish a partial or invalid directory.
 

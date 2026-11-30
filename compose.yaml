@@ -1,0 +1,113 @@
+# One shared image; four independently managed processes.
+x-common: &common
+  image: unifi-talk-directory-bridge:local
+  user: "${BRIDGE_UID:-10001}:${BRIDGE_GID:-10001}"
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=16m
+  stop_grace_period: 120s
+
+x-environment: &environment
+  DIRECTORY_DB: /data/directory.sqlite
+  DIRECTORY_REGION: "${DIRECTORY_REGION:-}"
+
+services:
+  sync:
+    <<: *common
+    build: .
+    command: ["python", "-m", "bridge.sync"]
+    environment:
+      <<: *environment
+      TALK_URL: "${TALK_URL:?Set the local UniFi OS HTTPS origin}"
+      TALK_USERNAME: "${TALK_USERNAME:?Set the local service account}"
+      TALK_PASSWORD_FILE: /run/config/password
+      TALK_CA_FILE: "${TALK_CA_FILE:-}"
+      TALK_TIMEOUT_SECONDS: "${TALK_TIMEOUT_SECONDS:-15}"
+      SYNC_ALLOW_EMPTY: "${SYNC_ALLOW_EMPTY:-0}"
+      SYNC_HEARTBEAT_FILE: /tmp/sync-heartbeat
+    volumes:
+      - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/talk:/run/config:ro"
+    healthcheck:
+      test: ["CMD", "python", "-m", "bridge.health", "sync"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  ldap:
+    <<: *common
+    command: ["python", "-m", "bridge.ldap_service"]
+    environment:
+      <<: *environment
+      LDAP_LISTEN: 0.0.0.0
+      LDAP_PORT: "1389"
+      LDAP_PASSWORD_FILE: /run/config/password
+      LDAP_ALLOW_PLAINTEXT: "${LDAP_ALLOW_PLAINTEXT:-0}"
+      LDAP_TLS_CERT: "${LDAP_TLS_CERT:-}"
+      LDAP_TLS_KEY: "${LDAP_TLS_KEY:-}"
+    volumes:
+      - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/ldap:/run/config:ro"
+    ports:
+      - "${LDAP_BIND_ADDRESS:-127.0.0.1}:${LDAP_HOST_PORT:-1389}:1389"
+    healthcheck:
+      test: ["CMD", "python", "-m", "bridge.health", "tcp", "1389"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  gigaset:
+    <<: *common
+    command: ["python", "-m", "bridge.gigaset_service"]
+    environment:
+      <<: *environment
+      GIGASET_LISTEN: 0.0.0.0
+      GIGASET_PORT: "8080"
+      GIGASET_USERNAME: "${GIGASET_USERNAME:-reader}"
+      GIGASET_PASSWORD_FILE: /run/config/password
+      GIGASET_ALLOW_PLAINTEXT: "${GIGASET_ALLOW_PLAINTEXT:-0}"
+      GIGASET_TLS_CERT: "${GIGASET_TLS_CERT:-}"
+      GIGASET_TLS_KEY: "${GIGASET_TLS_KEY:-}"
+    volumes:
+      - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/gigaset:/run/config:ro"
+    ports:
+      - "${GIGASET_BIND_ADDRESS:-127.0.0.1}:${GIGASET_HOST_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-m", "bridge.health", "tcp", "8080"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  admin:
+    <<: *common
+    command: ["python", "-m", "bridge.admin"]
+    environment:
+      <<: *environment
+      ADMIN_LISTEN: 0.0.0.0
+      ADMIN_PORT: "8081"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD_FILE: /run/config/password
+      ADMIN_ALLOW_PLAINTEXT: "${ADMIN_ALLOW_PLAINTEXT:-0}"
+      ADMIN_TLS_CERT: "${ADMIN_TLS_CERT:-}"
+      ADMIN_TLS_KEY: "${ADMIN_TLS_KEY:-}"
+      LDAP_HEALTH_HOST: ldap
+      GIGASET_HEALTH_HOST: gigaset
+    volumes:
+      - "${BRIDGE_DATA_DIR:?Set private data directory}:/data"
+      - "${BRIDGE_CONFIG_DIR:?Set private configuration directory}/admin:/run/config:ro"
+    ports:
+      - "${ADMIN_BIND_ADDRESS:-127.0.0.1}:${ADMIN_HOST_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-m", "bridge.health", "tcp", "8081"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

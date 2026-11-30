@@ -137,8 +137,13 @@ class PlannedWorker:
         return True
 
     def run_forever(self, stop):
+        heartbeat = os.environ.get("SYNC_HEARTBEAT_FILE")
         while not stop.is_set():
+            if heartbeat:
+                Path(heartbeat).touch()
             self.tick()
+            if heartbeat:
+                Path(heartbeat).touch()
             stop.wait(5)
 
 
