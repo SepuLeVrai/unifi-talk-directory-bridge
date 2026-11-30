@@ -153,7 +153,9 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
 
         result = self._search(request, controls, counted_reply)
         code = result.resultCode
-        record(self.factory.directory.cache, "ldap", "search",
+        # Root DSE capability discovery is not a contact search.
+        action = "discovery" if request.baseObject in (b"", "") else "search"
+        record(self.factory.directory.cache, "ldap", action,
                "success" if code == 0 else "limited" if code == 4 else "denied" if code == 50 else "failure",
                source=self.transport.getPeer().host, code=code, count=count)
         return result

@@ -5,7 +5,7 @@ import ipaddress
 import sqlite3
 
 MAX_EVENTS = 1000
-ACTIONS = {"ldap": {"bind", "search"}, "gigaset": {"search", "write"},
+ACTIONS = {"ldap": {"bind", "search", "discovery"}, "gigaset": {"search", "write"},
            "sync": {"refresh", "scheduled", "manual"}}
 OUTCOMES = {"started", "success", "failure", "denied", "limited"}
 REASONS = {"upstream", "invalid_snapshot", "storage", "unexpected"}

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from ldap3 import Connection, Server, MODIFY_REPLACE
+from ldap3 import Connection, Server, MODIFY_REPLACE, BASE, NONE
 
 from bridge.activity import recent
 from bridge.auth import auth_required
@@ -95,7 +95,7 @@ class OptionalAuthTests(unittest.TestCase):
                 time.sleep(.1)
         else:
             self.fail("LDAP startup timeout")
-        server = Server("127.0.0.1", port=port, connect_timeout=3)
+        server = Server("127.0.0.1", port=port, connect_timeout=3, get_info=NONE)
         for bind in (False, True):
             with self.subTest(bind=bind):
                 conn = Connection(server, receive_timeout=3)
@@ -104,6 +104,8 @@ class OptionalAuthTests(unittest.TestCase):
                     self.assertTrue(conn.bind(), conn.result)
                 else:
                     conn.open()
+                self.assertTrue(conn.search("", "(objectClass=*)", search_scope=BASE, attributes=["namingContexts"]))
+                self.assertEqual(conn.entries[0].namingContexts.value, BASE_DN)
                 self.assertTrue(conn.search(BASE_DN, "(objectClass=person)", attributes=["telephoneNumber"]))
                 self.assertEqual(conn.entries[0].telephoneNumber.value, "+12025550101")
                 dn = conn.entries[0].entry_dn
@@ -115,4 +117,5 @@ class OptionalAuthTests(unittest.TestCase):
         self.assertEqual(self.directory.snapshot()[0].phones[0].dial, "+12025550101")
         rows = recent(self.cache, service="ldap")
         self.assertEqual(sum(r["action"] == "search" and r["result_count"] == 1 for r in rows), 2)
+        self.assertEqual(sum(r["action"] == "discovery" and r["outcome"] == "success" for r in rows), 2)
         self.assertTrue(any(r["action"] == "bind" and r["outcome"] == "success" for r in rows))

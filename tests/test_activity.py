@@ -20,10 +20,10 @@ class ActivityTests(unittest.TestCase):
                 self.assertTrue(record(self.cache, "ldap", "search", "success",
                                        source="192.0.2.1", code=0, count=i))
             self.assertTrue(record(self.cache, "gigaset", "search", "denied", code=401))
-            rows = recent(Cache(self.cache.path))
+            rows = recent(Cache(self.cache.path), limit=3)
             self.assertEqual(len(rows), 3)
             self.assertEqual(rows[0]["service"], "gigaset")
-            self.assertEqual([r["result_count"] for r in recent(self.cache, service="ldap")], [4, 3])
+            self.assertEqual([r["result_count"] for r in recent(self.cache, service="ldap", limit=3)], [4, 3])
 
     def test_reject_arbitrary_data(self):
         self.assertFalse(record(self.cache, "ldap", "private query", "success"))
