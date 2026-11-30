@@ -4,7 +4,7 @@ The optional adapter serves a read-only contact directory to a registered MAC ad
 
 ## Enable the optional service
 
-Create a private polycom configuration directory under BRIDGE_CONFIG_DIR containing a separate password file readable by BRIDGE_UID/GID. Configure POLYCOM_USERNAME, POLYCOM_BIND_ADDRESS and POLYCOM_HOST_PORT in the private environment. HTTPS is preferred; configure POLYCOM_TLS_CERT and POLYCOM_TLS_KEY (container paths under /run/config). If a legacy phone cannot use TLS, explicitly set POLYCOM_ALLOW_PLAINTEXT=1 and restrict the port to trusted phones on a dedicated network. Default publication is loopback-only. A MAC in a URL is not authentication; HTTP Basic credentials are mandatory and shared among registered clients. Do not expose this service to the Internet.
+Create a private polycom configuration directory under BRIDGE_CONFIG_DIR containing a separate password file readable by BRIDGE_UID/GID. Configure POLYCOM_USERNAME, POLYCOM_BIND_ADDRESS and POLYCOM_HOST_PORT in the private environment. HTTPS is preferred; configure POLYCOM_TLS_CERT and POLYCOM_TLS_KEY (container paths under /run/config). If a legacy phone cannot use TLS, explicitly set POLYCOM_ALLOW_PLAINTEXT=1 and restrict the port to trusted phones on a dedicated network. Default publication is loopback-only. A MAC in a URL is not authentication; HTTP Digest (MD5, qop=auth, expiring signed nonce and replay checking) or HTTP Basic credentials are mandatory and shared among registered clients. Digest is offered first for legacy SoundPoint clients. MD5 is retained solely for firmware compatibility; neither scheme encrypts directory contents. Use a strong dedicated password and restrict network access. Do not expose this service to the Internet.
 
 Run docker compose --profile polycom up -d after rebuilding the shared image. Normal four-service deployments are unchanged. Use the same profile for later updates and shutdown.
 
@@ -34,3 +34,5 @@ The settings file enables dir.local.readonly=1, up.useDirectoryNames=1 and prov.
 - Polycom UC Software 4.0.5 Administrator's Guide, Local Contact Directory and Calling Party Identification.
 - Polycom UC Software 5.4.1 Administrator's Guide, Local Contact Directory Parameters.
 - HP Poly support: [Master configuration files](https://h30434.www3.hp.com/t5/Poly-Phones-Knowledge-Base/FAQ-What-is-the-relevance-of-the-000000000000-cfg-or-lt-mac/ta-p/9507580).
+
+Authentication requests without credentials or with an expired valid Digest nonce appear in Activity as auth / started (401). Invalid credentials or replay attempts appear as auth / denied (401). These events are not directory downloads. Actual SoundPoint firmware interoperability remains a hardware qualification item.

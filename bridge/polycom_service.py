@@ -11,6 +11,7 @@ import ssl
 from .activity import record
 from .cache import Cache
 from .directory import Directory
+from .digest_auth import DigestAuth, REALM
 from .polycom import device, render_directory, settings_xml, master_xml, ExportError
 
 PATH = re.compile(r"/([0-9a-fA-F]{12})(-directory\.xml|-directory-settings\.cfg|\.cfg)")
@@ -25,6 +26,7 @@ class PolycomServer(ThreadingHTTPServer):
             raise ValueError("Dedicated provisioning credentials are required")
         self.directory = directory
         self.expected = username.encode("utf-8") + b":" + password
+        self.digest = DigestAuth(username, password)
         super().__init__(address, PolycomHandler)
 
     def get_request(self):
@@ -43,35 +45,46 @@ class PolycomHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def authorized(self):
-        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "basic" or len(token) > 4096:
-            return False
+    def auth_status(self):
+        header = self.headers.get("Authorization", "")
+        if not header:
+            return "challenge"
+        scheme, _, token = header.partition(" ")
+        if len(token) > 4096:
+            return "invalid"
+        if scheme.lower() == "digest":
+            return self.server.digest.verify(token, self.command, self.path)
+        if scheme.lower() != "basic":
+            return "invalid"
         try:
-            return hmac.compare_digest(base64.b64decode(token, validate=True), self.server.expected)
+            return "ok" if hmac.compare_digest(base64.b64decode(token, validate=True), self.server.expected) else "invalid"
         except (ValueError, binascii.Error):
-            return False
+            return "invalid"
 
-    def send_body(self, status, body=b"", *, action=None, mac=None, count=None, xml=False, head=False):
+    def send_body(self, status, body=b"", *, action=None, mac=None, count=None, xml=False, head=False, auth_status=None):
         self.send_response(status)
         self.send_header("Content-Type", "application/xml; charset=utf-8" if xml else "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         if status == 401:
-            self.send_header("WWW-Authenticate", 'Basic realm="Polycom directory"')
+            # Digest first for legacy clients; Basic remains available to VVX.
+            self.send_header("WWW-Authenticate", self.server.digest.challenge(stale=auth_status == "stale"))
+            self.send_header("WWW-Authenticate", f'Basic realm="{REALM}"')
         self.end_headers()
         if not head:
             self.wfile.write(body)
-        if action and not head:
+        if action and (not head or status == 401):
             record(self.server.directory.cache, "polycom", action,
-                   "success" if status == 200 else "denied" if status in (401, 403, 405) else "limited" if status == 409 else "failure",
+                   "started" if auth_status in ("challenge", "stale") else "success" if status == 200 else "denied" if status in (401, 403, 405) else "limited" if status == 409 else "failure",
                    source=self.client_address[0], code=status, count=count, device_mac=mac)
 
     def serve_file(self, head=False):
         match = PATH.fullmatch(self.path) if len(self.path) <= 128 else None
-        if not self.authorized():
-            self.send_body(401, b"Authentication required", action="download" if match else None, head=head)
+        auth_status = self.auth_status()
+        if auth_status != "ok":
+            self.send_body(401, b"Authentication required", action="auth", head=head,
+                           auth_status=auth_status, mac=match.group(1).lower() if match else None)
             return
         if not match:
             self.send_body(404, b"Not found", head=head)

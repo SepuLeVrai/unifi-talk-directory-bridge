@@ -9,6 +9,14 @@ def main():
     secret = os.environ["SMOKE_PASSWORD"]
     path = "/020000000001-directory.xml"
     data = get(8082, path, "polycom", secret)
+    import urllib.request
+    url = "http://127.0.0.1:8082" + path
+    manager = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    manager.add_password("Polycom directory", url, "polycom", secret)
+    opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(manager))
+    with opener.open(url, timeout=5) as response:
+        assert response.status == 200
+        assert response.read() == data
     assert ET.fromstring(data).findtext("item_list/item/ct") == "+12025550101"
     master = ET.fromstring(get(8082, "/020000000001.cfg", "polycom", secret))
     assert master.get("CONFIG_FILES") == "020000000001-directory-settings.cfg"

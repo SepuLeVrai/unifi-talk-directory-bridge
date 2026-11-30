@@ -11,7 +11,7 @@ import re
 
 MAX_EVENTS = 1000
 ACTIONS = {"ldap": {"bind", "search", "discovery", "connection"}, "gigaset": {"search", "write", "connection"},
-           "sync": {"refresh", "scheduled", "manual"}, "polycom": {"download", "config", "write"}}
+           "sync": {"refresh", "scheduled", "manual"}, "polycom": {"download", "config", "write", "auth"}}
 OUTCOMES = {"started", "success", "failure", "denied", "limited"}
 REASONS = {"upstream", "invalid_snapshot", "storage", "unexpected"}
 QUERY_KINDS = {"name", "number", "mixed", "browse", "other"}

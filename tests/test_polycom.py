@@ -116,3 +116,45 @@ class PolycomTests(unittest.TestCase):
         self.assertEqual(request("GET", "/" + self.mac + "-directory-settings.cfg")[0], 200)
         save_device(self.cache, self.mac, "Phone", "soundpoint", 0, 500, "e164", 86400, 1)
         self.assertEqual(request("GET", path)[0], 404)
+
+    def test_digest_http_and_authentication_events(self):
+        import urllib.request
+        from tests.test_digest_auth import digest_token
+        server = PolycomServer(("127.0.0.1", 0), self.directory, "polycom", b"synthetic-password")
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join, 3)
+        self.addCleanup(server.shutdown)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        self.addCleanup(conn.close)
+        path = "/" + self.mac + "-directory.xml"
+        url = "http://127.0.0.1:" + str(server.server_port) + path
+        conn.request("GET", path)
+        response = conn.getresponse()
+        self.assertEqual(response.status, 401)
+        challenges = [value for key, value in response.getheaders() if key.lower() == "www-authenticate"]
+        self.assertEqual(len(challenges), 2)
+        self.assertTrue(challenges[0].startswith("Digest "))
+        self.assertTrue(challenges[1].startswith("Basic "))
+        response.read()
+        manager = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        manager.add_password("Polycom directory", url, "polycom", "synthetic-password")
+        opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(manager))
+        with opener.open(url, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(len(ET.fromstring(response.read()).findall("item_list/item")), 3)
+        token = digest_token(server.digest.nonce(), uri=path)
+        for expected in (200, 401):
+            conn.request("GET", path, headers={"Authorization": "Digest " + token})
+            response = conn.getresponse()
+            self.assertEqual(response.status, expected)
+            response.read()
+        for _ in range(50):
+            rows = recent(self.cache, service="polycom")
+            if any(r["action"] == "auth" and r["outcome"] == "denied" for r in rows):
+                break
+            time.sleep(.02)
+        self.assertTrue(any(r["action"] == "auth" and r["outcome"] == "started" for r in rows))
+        self.assertTrue(any(r["action"] == "auth" and r["outcome"] == "denied" for r in rows))
+        self.assertNotIn(token, str(rows))
