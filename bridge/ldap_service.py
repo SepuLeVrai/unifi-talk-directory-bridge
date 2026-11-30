@@ -10,6 +10,7 @@ from ldaptor.protocols.ldap.ldapserver import LDAPServer
 from twisted.internet.protocol import ServerFactory
 from twisted.protocols.policies import TimeoutMixin
 
+from .auth import auth_required
 from .cache import Cache
 from .directory import Directory, fold, digits
 
@@ -119,6 +120,11 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
         if request.version != 3:
             return ldap.LDAPBindResponse(resultCode=2)
         auth = request.auth
+        if not self.factory.auth_required:
+            if (isinstance(auth, bytes) and not auth and not as_text(request.dn)
+                    and not getattr(request, "sasl", False)):
+                return ldap.LDAPBindResponse(resultCode=0)
+            return ldap.LDAPBindResponse(resultCode=49)
         if (not isinstance(auth, bytes) or not self.factory.password
                 or getattr(request, "sasl", False)
                 or as_text(request.dn).casefold() != BIND_DN.casefold()
@@ -129,7 +135,7 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
 
     def handle_LDAPSearchRequest(self, request, controls, reply):
         self.checkControls(controls)
-        if not self.authenticated:
+        if self.factory.auth_required and not self.authenticated:
             return ldap.LDAPSearchResultDone(resultCode=50)
         try:
             base = as_text(request.baseObject).casefold()
@@ -197,19 +203,22 @@ class ReadOnlyLDAP(LDAPServer, TimeoutMixin):
 class DirectoryFactory(ServerFactory):
     protocol = ReadOnlyLDAP
 
-    def __init__(self, directory, password):
-        if not isinstance(password, bytes) or not password:
+    def __init__(self, directory, password=None, *, require_auth=True):
+        if require_auth and (not isinstance(password, bytes) or not password):
             raise ValueError("A dedicated nonempty LDAP password is required")
         self.directory = directory
         self.password = password
+        self.auth_required = require_auth
 
 
 def main():
     from twisted.internet import reactor, ssl
     os.umask(0o077)
-    password = Path(os.environ["LDAP_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n")
+    required = auth_required("LDAP_AUTH_REQUIRED")
+    password = Path(os.environ["LDAP_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n") if required else None
     factory = DirectoryFactory(Directory(Cache(os.environ["DIRECTORY_DB"]),
-                                         os.environ.get("DIRECTORY_REGION")), password)
+                                         os.environ.get("DIRECTORY_REGION")), password,
+                               require_auth=required)
     host = os.environ.get("LDAP_LISTEN", "127.0.0.1")
     port = int(os.environ.get("LDAP_PORT", "1389"))
     cert, key = os.environ.get("LDAP_TLS_CERT"), os.environ.get("LDAP_TLS_KEY")

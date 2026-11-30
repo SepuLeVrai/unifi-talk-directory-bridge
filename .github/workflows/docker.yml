@@ -64,6 +64,17 @@ jobs:
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" down
           docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120
           python -m tests.compose_smoke
+      - name: Exercise anonymous directories without password files
+        env:
+          SMOKE_PASSWORD: synthetic-compose-test-password
+          SMOKE_ANONYMOUS: "1"
+          LDAP_AUTH_REQUIRED: "0"
+          GIGASET_AUTH_REQUIRED: "0"
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" stop ldap gigaset
+          rm "$RUNNER_TEMP/directory-smoke/config/ldap/password" "$RUNNER_TEMP/directory-smoke/config/gigaset/password"
+          docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" up -d --no-build --wait --wait-timeout 120 ldap gigaset
+          python -m tests.compose_smoke
       - name: Cleanup
         if: always()
         run: docker compose --env-file "$RUNNER_TEMP/directory-smoke/compose.env" down

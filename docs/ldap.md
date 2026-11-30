@@ -10,15 +10,16 @@ Install dependencies using the root requirements file. Set the following locally
 | --- | --- |
 | DIRECTORY_DB | Existing cache file |
 | DIRECTORY_REGION | Optional telephone region |
+| LDAP_AUTH_REQUIRED | 1 by default; 0 explicitly enables anonymous reads |
 | LDAP_PASSWORD_FILE | Private file containing a dedicated LDAP reader password |
 | LDAP_LISTEN | Listen address; default loopback |
 | LDAP_PORT | Default 1389 |
 | LDAP_TLS_CERT / LDAP_TLS_KEY | Optional PEM certificate and key for implicit TLS |
 | LDAP_ALLOW_PLAINTEXT | Explicit opt-in (1) for non-loopback unencrypted connections |
 
-Run `python -m bridge.ldap_service`. The service uses a fixed, generic naming context `ou=contacts,dc=directory,dc=example` and bind DN `cn=reader,dc=directory,dc=example`. The LDAP password must differ from the UniFi service account password.
+Run `python -m bridge.ldap_service`. The service uses a fixed, generic naming context `ou=contacts,dc=directory,dc=example` and bind DN `cn=reader,dc=directory,dc=example`. The LDAP password must differ from the UniFi service account password when authentication is enabled. With LDAP_AUTH_REQUIRED=0 no password file is needed: leave the bind DN and password blank on the client. Anonymous bind and unbound search are supported; write operations remain refused.
 
-Implicit TLS (LDAPS) is preferred. StartTLS, anonymous queries, SASL, LDAP writes, paged-results, and server-side sort controls are not supported. Critical unsupported controls fail. The legacy TCP option transmits credentials and contacts in cleartext; use it only on an isolated trusted network with firewall restrictions. Never publish the port to the Internet. TLS certificate compatibility with old phones must be verified.
+Anonymous access exposes all directory records to every reachable client. Enable it only with effective network access restrictions; never publish the listener to the Internet. Implicit TLS (LDAPS) is preferred. StartTLS, SASL, LDAP writes, paged-results, and server-side sort controls are not supported. Critical unsupported controls fail. The legacy TCP option transmits credentials and contacts in cleartext; use it only on an isolated trusted network with firewall restrictions. Never publish the port to the Internet. TLS certificate compatibility with old phones must be verified.
 
 ## Polycom configuration
 

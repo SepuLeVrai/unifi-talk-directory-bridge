@@ -46,6 +46,7 @@ services:
       <<: *environment
       LDAP_LISTEN: 0.0.0.0
       LDAP_PORT: "1389"
+      LDAP_AUTH_REQUIRED: "${LDAP_AUTH_REQUIRED:-1}"
       LDAP_PASSWORD_FILE: /run/config/password
       LDAP_ALLOW_PLAINTEXT: "${LDAP_ALLOW_PLAINTEXT:-0}"
       LDAP_TLS_CERT: "${LDAP_TLS_CERT:-}"
@@ -70,6 +71,7 @@ services:
       GIGASET_LISTEN: 0.0.0.0
       GIGASET_PORT: "8080"
       GIGASET_USERNAME: "${GIGASET_USERNAME:-reader}"
+      GIGASET_AUTH_REQUIRED: "${GIGASET_AUTH_REQUIRED:-1}"
       GIGASET_PASSWORD_FILE: /run/config/password
       GIGASET_ALLOW_PLAINTEXT: "${GIGASET_ALLOW_PLAINTEXT:-0}"
       GIGASET_TLS_CERT: "${GIGASET_TLS_CERT:-}"

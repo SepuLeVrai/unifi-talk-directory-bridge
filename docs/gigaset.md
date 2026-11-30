@@ -10,6 +10,7 @@ Install the root requirements and set these variables locally:
 | --- | --- |
 | DIRECTORY_DB | Existing private cache file |
 | DIRECTORY_REGION | Optional ISO telephone region |
+| GIGASET_AUTH_REQUIRED | 1 by default; 0 explicitly enables anonymous reads |
 | GIGASET_USERNAME | Dedicated directory reader login |
 | GIGASET_PASSWORD_FILE | Path to private reader password file |
 | GIGASET_LISTEN | Listen address (default loopback) |
@@ -17,9 +18,9 @@ Install the root requirements and set these variables locally:
 | GIGASET_TLS_CERT / GIGASET_TLS_KEY | Optional PEM certificate and private key |
 | GIGASET_ALLOW_PLAINTEXT | Explicit opt-in (1) for non-loopback cleartext HTTP |
 
-Run `python -m bridge.gigaset_service`. Configure the base station in Settings > Directories > Online Directory > Additional Provider. Use a generic provider name such as "Contact Directory", your local server URL (example: `https://directory.example.test:8080/gigaset/search`), the dedicated reader login and password, and enable White Pages. Leave Yellow Pages disabled. Leave automatic caller-name lookup disabled if the PBX already supplies caller names.
+Run `python -m bridge.gigaset_service`. Configure the base station in Settings > Directories > Online Directory > Additional Provider. Use a generic provider name such as "Contact Directory", your local server URL (example: `https://directory.example.test:8080/gigaset/search`), the dedicated reader login and password if authentication is enabled, and enable White Pages. Leave Yellow Pages disabled. Leave automatic caller-name lookup disabled if the PBX already supplies caller names.
 
-HTTP Basic authentication is required. HTTPS is preferred; older firmware may not support modern TLS or the authentication flow. If cleartext is explicitly enabled, isolate the service and restrict access to trusted phone networks; credentials and contacts are not encrypted. Do not expose the service to the Internet. Do not reuse the UniFi account password.
+HTTP Basic authentication is required by default. Set GIGASET_AUTH_REQUIRED=0 to allow anonymous reads without a username or password file; leave both authentication fields blank on the base station. All reachable clients can read the directory in this mode, so restrict network access. HTTPS is preferred; older firmware may not support modern TLS or the authentication flow. If cleartext is explicitly enabled, isolate the service and restrict access to trusted phone networks; credentials and contacts are not encrypted. Do not expose the service to the Internet. Do not reuse the UniFi account password.
 
 ## Protocol
 

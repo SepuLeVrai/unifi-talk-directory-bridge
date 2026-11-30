@@ -62,7 +62,7 @@ Run `python -m bridge.admin` (default loopback port 8081) for the authenticated 
 
 ## Docker Compose development preview
 
-See [Docker deployment and security settings](docs/docker.md) for the shared image, four services, persistent data and isolated credentials. Build with `docker compose build sync` and start with `docker compose up -d --no-build` after preparing private configuration. The default host bindings are loopback only; TLS or explicit plaintext opt-in is required. Hardware qualification is pending.
+See [Docker deployment and security settings](docs/docker.md) for the shared image, four services, persistent data and isolated credentials. Build with `docker compose build sync` and start with `docker compose up -d --no-build` after preparing private configuration. The default host bindings are loopback only; TLS or explicit plaintext opt-in is required. LDAP and Gigaset authentication is enabled by default and can be independently disabled for restricted trusted networks. Admin and Talk authentication remain mandatory. Hardware qualification is pending.
 
 The Talk contacts endpoint is an unofficial interface and may change with software updates. Client protocol behavior and actual hardware compatibility must be tested before a stable release. If a future update changes the response, the bridge should preserve its last valid snapshot rather than publish a partial or invalid directory.
 

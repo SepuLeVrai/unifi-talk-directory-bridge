@@ -18,9 +18,11 @@ private-directory/
     admin/password
 ```
 
-Create each password file locally with a different strong password, without a trailing newline if possible. The Talk password must belong to the local Talk View Only service account. Do not use example passwords for deployment. Ensure the chosen numeric UID/GID owns and can read these files and write to the data directory; restrict directories to mode 0700 and files to 0600. Configure BRIDGE_UID and BRIDGE_GID accordingly. On NAS systems use the applicable permissions/ACLs for bind mounts; do not make the directory world-readable or run the containers as root.
+Create each required password file locally with a different strong password, without a trailing newline if possible. The Talk password must belong to the local Talk View Only service account. Do not use example passwords for deployment. Ensure the chosen numeric UID/GID owns and can read these files and write to the data directory; restrict directories to mode 0700 and files to 0600. Configure BRIDGE_UID and BRIDGE_GID accordingly. On NAS systems use the applicable permissions/ACLs for bind mounts; do not make the directory world-readable or run the containers as root.
 
 Set TALK_URL to the local console HTTPS origin and TALK_USERNAME to the local account. For a private CA, place the CA certificate in config/talk/ca.pem and set TALK_CA_FILE=/run/config/ca.pem. The console certificate must match the hostname in TALK_URL; verification is not disabled.
+
+LDAP_AUTH_REQUIRED and GIGASET_AUTH_REQUIRED default to 1. If explicitly set to 0, the corresponding password file is optional (keep its configuration directory for the bind mount). Admin and Talk authentication remain mandatory. Anonymous readers have access to all contacts; allow only trusted clients using effective firewall restrictions.
 
 ## Listener security
 

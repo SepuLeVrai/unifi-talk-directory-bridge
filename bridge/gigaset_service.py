@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import xml.etree.ElementTree as ET
 
+from .auth import auth_required
 from .cache import Cache
 from .directory import Directory, digits, fold, parse_number
 import phonenumbers
@@ -161,11 +162,12 @@ def search_xml(directory, params):
 class GigasetServer(HTTPServer):
     allow_reuse_address = True
 
-    def __init__(self, address, directory, username, password):
-        if not username or ":" in username or not password:
+    def __init__(self, address, directory, username=None, password=None, *, require_auth=True):
+        if require_auth and (not username or ":" in username or not password):
             raise ValueError("Dedicated directory credentials are required")
         self.directory = directory
-        self.expected = username.encode("utf-8") + b":" + password
+        self.expected = username.encode("utf-8") + b":" + password if require_auth else None
+        self.auth_required = require_auth
         super().__init__(address, GigasetHandler)
 
     def get_request(self):
@@ -186,6 +188,8 @@ class GigasetHandler(BaseHTTPRequestHandler):
         pass
 
     def authorized(self):
+        if not self.server.auth_required:
+            return True
         value = self.headers.get("Authorization", "")
         scheme, _, token = value.partition(" ")
         if scheme.lower() != "basic" or len(token) > 4096:
@@ -236,8 +240,9 @@ class GigasetHandler(BaseHTTPRequestHandler):
 def main():
     os.umask(0o077)
     directory = Directory(Cache(os.environ["DIRECTORY_DB"]), os.environ.get("DIRECTORY_REGION"))
-    username = os.environ["GIGASET_USERNAME"]
-    password = Path(os.environ["GIGASET_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n")
+    required = auth_required("GIGASET_AUTH_REQUIRED")
+    username = os.environ["GIGASET_USERNAME"] if required else None
+    password = Path(os.environ["GIGASET_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n") if required else None
     host = os.environ.get("GIGASET_LISTEN", "127.0.0.1")
     port = int(os.environ.get("GIGASET_PORT", "8080"))
     cert, key = os.environ.get("GIGASET_TLS_CERT"), os.environ.get("GIGASET_TLS_KEY")
@@ -245,7 +250,7 @@ def main():
         raise ValueError("Both TLS certificate and key are required")
     if not cert and host != "127.0.0.1" and os.environ.get("GIGASET_ALLOW_PLAINTEXT") != "1":
         raise ValueError("Non-loopback plaintext HTTP requires explicit opt-in")
-    with GigasetServer((host, port), directory, username, password) as server:
+    with GigasetServer((host, port), directory, username, password, require_auth=required) as server:
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert, key)

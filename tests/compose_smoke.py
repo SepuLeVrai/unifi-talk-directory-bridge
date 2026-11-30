@@ -10,21 +10,25 @@ from bridge.ldap_service import BASE_DN, BIND_DN
 
 
 def get(port, path, username, password):
-    token = base64.b64encode((username + ":" + password).encode()).decode()
-    request = urllib.request.Request("http://127.0.0.1:" + str(port) + path,
-                                     headers={"Authorization": "Basic " + token})
+    headers = {}
+    if username is not None:
+        token = base64.b64encode((username + ":" + password).encode()).decode()
+        headers["Authorization"] = "Basic " + token
+    request = urllib.request.Request("http://127.0.0.1:" + str(port) + path, headers=headers)
     with urllib.request.urlopen(request, timeout=5) as response:
         return response.read()
 
 
 def main():
     secret = os.environ["SMOKE_PASSWORD"]
-    with Connection(Server("127.0.0.1", port=1389), user=BIND_DN,
-                    password=secret, auto_bind=True, receive_timeout=5) as ldap:
+    anonymous = os.environ.get("SMOKE_ANONYMOUS") == "1"
+    ldap_auth = {} if anonymous else {"user": BIND_DN, "password": secret}
+    with Connection(Server("127.0.0.1", port=1389), **ldap_auth,
+                    auto_bind=True, receive_timeout=5) as ldap:
         assert ldap.search(BASE_DN, "(sn=Example)", attributes=["telephoneNumber"])
         assert "+12025550101" in ldap.entries[0].telephoneNumber.values
 
-    body = get(8080, "/gigaset/search?command=get_list&ln=Example", "reader", secret)
+    body = get(8080, "/gigaset/search?command=get_list&ln=Example", None if anonymous else "reader", secret)
     assert ET.fromstring(body).findtext("entry/hm") == "+12025550101"
     page = get(8081, "/", "admin", secret).decode()
     assert page.count("TCP reachable") == 2
