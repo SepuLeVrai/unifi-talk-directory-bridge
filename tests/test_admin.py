@@ -1,0 +1,113 @@
+import base64
+import http.client
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+
+from bridge.admin import AdminServer
+from bridge.cache import Cache
+from bridge.directory import Directory
+from bridge.scheduling import PlanStore
+from bridge.sync import Schedule
+from bridge.vcard import export_vcf
+
+
+class AdminTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cache = Cache(str(Path(temp.name) / "synthetic.sqlite"))
+        cache.replace([{"uuid": "synthetic-a", "first_name": "Élodie", "last_name": "<Example>",
+                        "organization": "Example; Company", "title": "Example\nTitle",
+                        "phone_numbers": [{"did": "+12025550101", "label": "work"},
+                                          {"did": "+12025550102", "label": "mobile"}]}])
+        self.directory = Directory(cache, "US")
+        self.store = PlanStore(cache)
+        self.server = AdminServer(("127.0.0.1", 0), self.directory, self.store, Schedule(),
+                                  "admin", b"synthetic-password")
+        worker = threading.Thread(target=self.server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(worker.join, 3)
+        self.addCleanup(self.server.shutdown)
+        self.conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        self.addCleanup(self.conn.close)
+        self.auth = {"Authorization": "Basic " + base64.b64encode(b"admin:synthetic-password").decode()}
+
+    def get(self, path, auth=True):
+        self.conn.request("GET", path, headers=self.auth if auth else {})
+        response = self.conn.getresponse()
+        return response.status, response.read().decode("utf-8"), response.getheaders()
+
+    def post(self, path, fields, auth=True):
+        headers = dict(self.auth if auth else {})
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        self.conn.request("POST", path, urlencode(fields, doseq=True), headers)
+        response = self.conn.getresponse()
+        return response.status, response.read().decode("utf-8")
+
+    def test_all_pages_and_export_require_authentication(self):
+        for path in ("/", "/contacts", "/synchronization", "/about", "/export.vcf"):
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path, auth=False)[0], 401)
+        self.assertEqual(self.post("/sync/request", {"csrf": self.server.csrf}, auth=False)[0], 401)
+        self.assertFalse(self.store.manual_pending())
+
+    def test_dashboard_and_security_headers(self):
+        status, body, headers = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("Last success", body)
+        self.assertIn("Cached directory", body)
+        self.assertEqual(dict(headers)["Cache-Control"], "no-store")
+        self.assertEqual(dict(headers)["X-Frame-Options"], "DENY")
+        self.assertNotIn("synthetic-password", body)
+
+    def test_contacts_search_and_escape(self):
+        status, body, _ = self.get("/contacts?" + urlencode({"q": "elodie"}))
+        self.assertEqual(status, 200)
+        self.assertIn("&lt;Example&gt;", body)
+        self.assertNotIn("<Example>", body)
+        self.assertIn("+12025550101", body)
+        self.assertIn("+12025550102", body)
+        self.assertIn("No matching contacts", self.get("/contacts?q=missing")[1])
+
+    def test_manual_request_and_csrf(self):
+        self.assertEqual(self.post("/sync/request", {"csrf": "wrong"})[0], 403)
+        self.assertFalse(self.store.manual_pending())
+        self.assertEqual(self.post("/sync/request", {"csrf": self.server.csrf})[0], 303)
+        self.assertTrue(self.store.manual_pending())
+        self.assertTrue(self.store.take_manual())
+
+    def test_save_plan_and_reject_invalid(self):
+        form = {"csrf": self.server.csrf, "mode": "calendar", "timezone": "America/New_York",
+                "days": [0, 4], "times": "06:00\n18:30", "interval_seconds": "600"}
+        self.assertEqual(self.post("/sync/plan", form)[0], 303)
+        plan, _ = self.store.get()
+        self.assertEqual(plan.days, (0, 4))
+        self.assertEqual(plan.times, ("06:00", "18:30"))
+        self.assertEqual(plan.timezone, "America/New_York")
+        form["times"] = "25:00"
+        self.assertEqual(self.post("/sync/plan", form)[0], 400)
+        self.assertEqual(self.store.get()[0], plan)
+
+    def test_vcard_download(self):
+        status, body, headers = self.get("/export.vcf")
+        self.assertEqual(status, 200)
+        self.assertIn("BEGIN:VCARD\r\nVERSION:3.0", body)
+        self.assertIn("TEL;TYPE=WORK:+12025550101", body)
+        self.assertIn("TEL;TYPE=CELL:+12025550102", body)
+        self.assertIn("ORG:Example\\; Company", body)
+        self.assertIn("TITLE:Example\\nTitle", body)
+        self.assertIn("attachment", dict(headers)["Content-Disposition"])
+
+    def test_vcard_folding(self):
+        from dataclasses import replace
+        contact = replace(self.directory.snapshot()[0], first_name="É" * 100)
+        data = export_vcf([contact])
+        for line in data.split(b"\r\n"):
+            self.assertLessEqual(len(line), 75)
+            line.decode("utf-8")
+        unfolded = data.replace(b"\r\n ", b"").decode("utf-8")
+        self.assertIn("É" * 100, unfolded)

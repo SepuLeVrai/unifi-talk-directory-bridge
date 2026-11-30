@@ -1,0 +1,340 @@
+"""Small standalone administration UI; no external frontend assets."""
+import base64
+import binascii
+from contextlib import closing
+from datetime import datetime
+from html import escape
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import secrets
+import ssl
+from urllib.parse import parse_qs, urlencode, urlsplit
+from zoneinfo import ZoneInfo, available_timezones
+
+from .cache import Cache
+from .directory import Directory
+from .scheduling import Plan, PlanStore, schedule_status
+from .sync import Schedule, snapshot_status
+from .vcard import export_vcf
+
+PAGE_SIZE = 50
+MAX_FORM = 16384
+CSS = """
+:root{color-scheme:light dark;--bg:#f2f5fa;--surface:#fff;--text:#152238;--muted:#52647a;--border:#dce3ee;--accent:#175bc0;--on:#fff;--good:#137044;--warn:#9a5312}
+@media(prefers-color-scheme:dark){:root{--bg:#111827;--surface:#1b2638;--text:#e9eff9;--muted:#a9b8ce;--border:#34435a;--accent:#77aaff;--on:#10213a;--good:#6cdaa5;--warn:#ffc477}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:20px max(20px,calc((100vw - 1080px)/2))}
+header strong{font-size:20px}header small{display:block;color:var(--muted)}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}nav a{padding:8px 12px;border-radius:8px;text-decoration:none;color:var(--text)}
+nav a[aria-current=page]{background:var(--accent);color:var(--on)}
+main{max-width:1080px;margin:24px auto;padding:0 16px 32px}h1{font-size:26px;margin:0 0 16px}h2{font-size:18px;margin:0 0 12px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:16px}
+.metric{font-size:28px;font-weight:650;overflow-wrap:anywhere}.muted,small{color:var(--muted)}.good{color:var(--good)}.warning{color:var(--warn)}
+button,.button{display:inline-block;background:var(--accent);color:var(--on);font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;text-decoration:none}
+input,select,textarea{font:inherit;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:9px;max-width:100%}
+textarea{width:100%;max-width:380px}label{display:block;margin:8px 0}fieldset{border:1px solid var(--border);border-radius:8px;margin:16px 0;padding:12px}legend{font-weight:600}
+.days{display:flex;flex-wrap:wrap;gap:12px}.days label{white-space:nowrap}.days input{accent-color:var(--accent)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid var(--border);padding:10px;vertical-align:top;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:minmax(130px,1fr) 2fr;gap:8px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}a{color:var(--accent)}footer{color:var(--muted);font-size:13px;margin-top:20px}
+@media(max-width:540px){header{padding:16px}.panel{padding:14px}dl{grid-template-columns:1fr}dd{margin-bottom:6px}th,td{padding:7px}}
+"""
+
+
+def e(value):
+    return escape(str(value), quote=True)
+
+
+def page(title, active, body):
+    links = [("/", "Dashboard"), ("/contacts", "Contacts"),
+             ("/synchronization", "Synchronization"), ("/about", "Settings / About")]
+    nav = "".join('<a href="' + path + '"' + (' aria-current="page"' if path == active else "")
+                  + ">" + label + "</a>" for path, label in links)
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            "<title>" + e(title) + " | Directory Bridge</title><style>" + CSS + "</style></head>"
+            '<body><header><strong>UniFi Talk Directory Bridge</strong>'
+            '<small>Read-only contact directory</small><nav>' + nav + "</nav></header>"
+            "<main><h1>" + e(title) + "</h1>" + body
+            + "<footer>Unofficial community project · Contacts are managed in UniFi Talk.</footer>"
+              "</main></body></html>").encode("utf-8")
+
+
+def detail(label, value):
+    return "<dt>" + e(label) + "</dt><dd>" + e(value if value is not None else "—") + "</dd>"
+
+
+def metric(label, value, style=""):
+    return ('<div class="panel"><div class="muted">' + e(label) + '</div><div class="metric '
+            + style + '">' + e(value) + "</div></div>")
+
+
+def timestamp(value, zone):
+    if not value:
+        return "—"
+    return datetime.fromisoformat(value).astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def csrf_field(token):
+    return '<input type="hidden" name="csrf" value="' + e(token) + '">'
+
+
+def refresh_form(token):
+    return '<form method="post" action="/sync/request">' + csrf_field(token) + '<button>Synchronize now</button></form>'
+
+
+class AdminServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address, directory, store, schedule, username, password):
+        if not username or ":" in username or not password:
+            raise ValueError("Dedicated administration credentials are required")
+        self.directory = directory
+        self.store = store
+        self.schedule = schedule
+        self.expected = username.encode("utf-8") + b":" + password
+        self.csrf = secrets.token_urlsafe(32)
+        super().__init__(address, AdminHandler)
+
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(10)
+        return sock, address
+
+    def handle_error(self, request, client_address):
+        # Do not disclose requests, contact searches, or secrets in logs.
+        pass
+
+    def status(self):
+        return schedule_status(self.store, snapshot_status(
+            self.directory.cache, self.schedule.stale_after))
+
+
+class AdminHandler(BaseHTTPRequestHandler):
+    server_version = "DirectoryBridge"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def authorized(self):
+        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "basic" or len(token) > 4096:
+            return False
+        try:
+            supplied = base64.b64decode(token, validate=True)
+        except (ValueError, binascii.Error):
+            return False
+        return hmac.compare_digest(supplied, self.server.expected)
+
+    def respond(self, status, body=b"", content_type="text/plain; charset=utf-8", headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                         "frame-ancestors 'none'; base-uri 'none'")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authenticate(self):
+        if self.authorized():
+            return True
+        self.respond(401, b"Administration authentication required",
+                     headers={"WWW-Authenticate": 'Basic realm="Directory administration", charset="UTF-8"'})
+        return False
+
+    def html(self, title, active, body, status=200):
+        self.respond(status, page(title, active, body), "text/html; charset=utf-8")
+
+    def do_GET(self):
+        if not self.authenticate():
+            return
+        if len(self.path) > 4096:
+            self.respond(414, b"Request too long")
+            return
+        try:
+            target = urlsplit(self.path)
+            if target.path == "/":
+                self.dashboard()
+            elif target.path == "/contacts":
+                self.contacts(target.query)
+            elif target.path == "/synchronization":
+                self.synchronization(target.query)
+            elif target.path == "/about":
+                self.about()
+            elif target.path == "/export.vcf":
+                self.respond(200, export_vcf(self.server.directory.snapshot()), "text/vcard; charset=utf-8",
+                             {"Content-Disposition": 'attachment; filename="contacts.vcf"'})
+            else:
+                self.respond(404, b"Not found")
+        except (ValueError, OverflowError):
+            self.respond(400, b"Invalid request")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            self.respond(503, b"Service unavailable")
+
+    def dashboard(self):
+        state = self.server.status()
+        zone = state["plan"]["timezone"]
+        with closing(self.server.directory.cache.connect()) as db:
+            numbers = db.execute("SELECT COUNT(*) FROM phone_numbers").fetchone()[0]
+        health = "No snapshot" if not state["ready"] else "Stale" if state["stale"] else "Available"
+        body = '<div class="cards">' + metric("Contacts", state["contacts"]) + metric("Phone numbers", numbers)
+        body += metric("Cached directory", health, "good" if health == "Available" else "warning") + "</div>"
+        body += '<section class="panel"><h2>Synchronization</h2><dl>'
+        body += detail("Last result", state["last_result"]) + detail("Last success", timestamp(state["last_success"], zone))
+        body += detail("Last attempt", timestamp(state["last_attempt"], zone))
+        body += detail("Next scheduled / overdue", timestamp(state["next_due"], zone))
+        body += detail("Manual request", "Queued" if state["manual_pending"] else "None")
+        body += detail("Last error category", state["last_error"]) + "</dl>"
+        body += refresh_form(self.server.csrf) + '<p class="muted">Upstream status reflects the last attempt, not a live connectivity probe.</p></section>'
+        body += '<section class="panel"><h2>Directory adapters</h2><p>LDAP / LDAPS and Gigaset HTTP/XML use the same persistent cache. Live adapter health checks will be added with deployment packaging.</p><a href="/contacts">Browse directory</a></section>'
+        self.html("Dashboard", "/", body)
+
+    def contacts(self, query):
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=8)
+        search = params.get("q", [""])[0]
+        offset = int(params.get("offset", ["0"])[0])
+        if not 0 <= offset <= 10_000_000:
+            raise ValueError("Invalid offset")
+        records = self.server.directory.search(search, limit=PAGE_SIZE + 1, offset=offset)
+        more = len(records) > PAGE_SIZE
+        body = '<section class="panel"><form class="row" method="get" action="/contacts">'
+        body += '<label for="q">Search</label><input id="q" name="q" maxlength="256" value="' + e(search) + '" placeholder="Name or number">'
+        body += '<button>Search</button><a class="button" href="/export.vcf">Export all VCF</a></form>'
+        body += '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Organization</th><th>Phone numbers</th></tr></thead><tbody>'
+        for contact in records[:PAGE_SIZE]:
+            numbers = "<br>".join(e(p.dial) + (" <small>(" + e(p.label) + ")</small>" if p.label else "") for p in contact.phones)
+            body += "<tr><td>" + e(contact.name or "Unnamed contact") + "</td><td>" + e(contact.organization) + "</td><td>" + (numbers or "—") + "</td></tr>"
+        if not records:
+            body += '<tr><td colspan="3">No matching contacts.</td></tr>'
+        body += "</tbody></table></div><p class=\"row\">"
+        if offset:
+            body += '<a href="/contacts?' + e(urlencode({"q": search, "offset": max(0, offset - PAGE_SIZE)})) + '">Previous</a> '
+        if more:
+            body += '<a href="/contacts?' + e(urlencode({"q": search, "offset": offset + PAGE_SIZE})) + '">Next</a>'
+        self.html("Contacts", "/contacts", body + "</p></section>")
+
+    def synchronization(self, query="", error=None, status=200):
+        plan, _ = self.server.store.get()
+        state = self.server.status()
+        body = '<section class="panel"><h2>Refresh controls</h2><dl>'
+        body += detail("Last success", timestamp(state["last_success"], plan.timezone))
+        body += detail("Next scheduled / overdue", timestamp(state["next_due"], plan.timezone))
+        body += detail("Last result", state["last_result"])
+        body += detail("Manual request", "Queued" if state["manual_pending"] else "None")
+        body += "</dl>" + refresh_form(self.server.csrf) + "</section>"
+        body += '<section class="panel"><h2>Schedule settings</h2>'
+        if error:
+            body += '<p class="warning" role="alert">' + e(error) + "</p>"
+        elif query == "saved=1":
+            body += '<p class="good" role="status">Schedule saved.</p>'
+        body += '<form method="post" action="/sync/plan">' + csrf_field(self.server.csrf)
+        body += '<label for="mode">Synchronization mode</label><select id="mode" name="mode">'
+        for value, label in (("calendar", "Scheduled"), ("interval", "Periodic"), ("manual", "Manual only")):
+            body += '<option value="' + value + '"' + (" selected" if plan.mode == value else "") + ">" + label + "</option>"
+        body += '</select><fieldset><legend>Calendar schedule</legend><p class="muted">Used in scheduled mode. Each time applies to every selected day.</p><div class="days">'
+        for i, day in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            body += '<label><input type="checkbox" name="days" value="' + str(i) + '"' + (" checked" if i in plan.days else "") + "> " + day + "</label>"
+        body += '</div><label for="times">Times (HH:MM, one per line)</label><textarea id="times" name="times" rows="4">' + e("\n".join(plan.times)) + "</textarea>"
+        body += '<label for="zone">Time zone</label><input id="zone" name="timezone" list="zones" required maxlength="128" value="' + e(plan.timezone) + '"><datalist id="zones">'
+        body += "".join('<option value="' + e(z) + '"></option>' for z in sorted(available_timezones()))
+        body += '</datalist></fieldset><fieldset><legend>Periodic interval</legend><label for="interval">Interval in seconds</label>'
+        body += '<input id="interval" name="interval_seconds" type="number" min="10" max="86400" required value="' + str(plan.interval_seconds) + '"><p class="muted">Used only in periodic mode. 300 seconds = 5 minutes.</p></fieldset>'
+        body += '<button>Save schedule</button></form><p class="muted">Manual requests do not change calendar times. No restart is required.</p></section>'
+        self.html("Synchronization", "/synchronization", body, status)
+
+    def about(self):
+        body = '<section class="panel"><h2>Runtime settings</h2><dl>'
+        body += detail("Telephone region", self.server.directory.region or "Not configured")
+        body += detail("Retry base (seconds)", self.server.schedule.interval)
+        body += detail("Retry cap (seconds)", self.server.schedule.max_retry)
+        body += '</dl><p>Connection settings and credentials are configured locally through environment variables and secret files. They are intentionally not shown or editable here.</p></section>'
+        body += '<section class="panel"><h2>About</h2><p>Development preview · MIT license</p><p><a href="https://github.com/SepuLeVrai/unifi-talk-directory-bridge" rel="noreferrer">Project repository</a></p><p>Not affiliated with Ubiquiti, Poly or Gigaset.</p></section>'
+        self.html("Settings / About", "/about", body)
+
+    def do_POST(self):
+        if not self.authenticate():
+            return
+        if self.path not in ("/sync/request", "/sync/plan"):
+            self.respond(404, b"Not found")
+            return
+        try:
+            if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+                self.respond(415, b"Unsupported form encoding")
+                return
+            size = int(self.headers.get("Content-Length", "-1"))
+            if not 0 <= size <= MAX_FORM:
+                self.respond(413, b"Invalid form size")
+                return
+            params = parse_qs(self.rfile.read(size).decode("utf-8"), keep_blank_values=True, max_num_fields=32)
+            def one(key):
+                values = params.get(key, [])
+                if len(values) != 1:
+                    raise ValueError("Missing or duplicated field")
+                return values[0]
+            token = one("csrf")
+            if not hmac.compare_digest(token.encode("utf-8"), self.server.csrf.encode("utf-8")):
+                self.respond(403, b"Invalid request token")
+                return
+            if self.path == "/sync/request":
+                self.server.store.request_manual()
+                location = "/synchronization"
+            else:
+                current, _ = self.server.store.get()
+                mode = one("mode")
+                selected_days = tuple(int(d) for d in params.get("days", []))
+                times = tuple(t.strip() for t in one("times").splitlines() if t.strip())
+                if mode != "calendar":
+                    selected_days = selected_days or current.days
+                    times = times or current.times
+                plan = Plan(mode=mode, timezone=one("timezone"), days=selected_days,
+                            times=times, interval_seconds=int(one("interval_seconds")))
+                self.server.store.save(plan)
+                location = "/synchronization?saved=1"
+            self.respond(303, headers={"Location": location})
+        except (ValueError, UnicodeError, OverflowError):
+            self.synchronization(error="Invalid schedule or form. Check days, times, interval and time zone.", status=400)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            self.respond(503, b"Service unavailable")
+
+
+def main():
+    os.umask(0o077)
+    cache = Cache(os.environ["DIRECTORY_DB"])
+    schedule = Schedule.from_env()
+    default = Plan(mode="interval" if "SYNC_INTERVAL_SECONDS" in os.environ else "calendar",
+                   interval_seconds=schedule.interval)
+    directory = Directory(cache, os.environ.get("DIRECTORY_REGION"))
+    password = Path(os.environ["ADMIN_PASSWORD_FILE"]).read_bytes().rstrip(b"\r\n")
+    host = os.environ.get("ADMIN_LISTEN", "127.0.0.1")
+    port = int(os.environ.get("ADMIN_PORT", "8081"))
+    cert, key = os.environ.get("ADMIN_TLS_CERT"), os.environ.get("ADMIN_TLS_KEY")
+    if bool(cert) != bool(key):
+        raise ValueError("Both TLS certificate and key are required")
+    if not cert and host != "127.0.0.1" and os.environ.get("ADMIN_ALLOW_PLAINTEXT") != "1":
+        raise ValueError("Non-loopback plaintext administration requires explicit opt-in")
+    with AdminServer((host, port), directory, PlanStore(cache, default), schedule,
+                     os.environ["ADMIN_USERNAME"], password) as server:
+        if cert:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,31 @@
+# Administration UI (development preview)
+
+The administration service is separate from the phone-facing directory listeners. It serves responsive HTML and CSS locally, with automatic light/dark appearance based on browser preferences. No CDN or JavaScript framework is required.
+
+## Start
+
+Install the root requirements and configure the shared private database and synchronization worker. Run the administration service using the same DIRECTORY_DB and DIRECTORY_REGION values as the other services:
+
+| Variable | Description |
+| --- | --- |
+| ADMIN_USERNAME | Dedicated administrator login |
+| ADMIN_PASSWORD_FILE | Private file containing a strong separate password |
+| ADMIN_LISTEN | Listen address (default 127.0.0.1) |
+| ADMIN_PORT | Port (default 8081) |
+| ADMIN_TLS_CERT / ADMIN_TLS_KEY | PEM certificate and private key for HTTPS |
+| ADMIN_ALLOW_PLAINTEXT | Explicit opt-in (1) for non-loopback HTTP |
+
+Run `python -m bridge.admin`. Open the local listener in a browser, for example `https://directory.example.test:8081/` with the appropriate certificate and host configuration. HTTP Basic authentication is required for every page and download. Use HTTPS with a trusted certificate or an appropriately configured local TLS reverse proxy. Never expose cleartext administration beyond a trusted private connection; restrict network access and never reuse Talk or phone credentials. Secrets are not displayed in the UI.
+
+## Features
+
+- Dashboard: contact and number counts, cache availability, last synchronization attempt and success, next scheduled or overdue occurrence, pending manual request and sanitized error category.
+- Contacts: read-only search, pagination and full vCard 3.0 export. The download contains personal information; handle it privately.
+- Synchronization: manual request and persistent calendar, periodic or manual-only settings. Multiple weekdays and times are supported, with IANA time zones and no restart needed. The worker checks for manual requests every five seconds.
+- Settings / About: non-sensitive runtime settings and project information.
+
+The dashboard reports the last synchronization outcome, not a live upstream connection test. It does not yet probe the LDAP and Gigaset listeners. Full historical logs, a credential editor, and a manual theme switch are outside this preview. The periodic worker must be running for a queued synchronization request to execute.
+
+All write actions are local schedule updates or queued refresh requests and use a CSRF token; the UI never edits Talk contacts. Contact output is HTML-escaped; request logs are disabled. TLS compatibility and deployment packaging will be qualified separately.
+
+For a generic deployment, use separate credentials for the administration interface, LDAP, Gigaset, and the UniFi service account. Do not publish real configuration, contact exports or screenshots of live data.
