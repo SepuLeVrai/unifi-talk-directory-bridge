@@ -1,5 +1,6 @@
 """Validate and replace contact snapshots transactionally."""
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 
 
@@ -50,7 +51,7 @@ def normalize_snapshot(data):
 class Cache:
     def __init__(self, path):
         self.path = path
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS contacts (
                     uid TEXT PRIMARY KEY,
@@ -78,7 +79,7 @@ class Cache:
 
     def replace(self, raw, *, allow_empty=False):
         contacts = normalize_snapshot(raw)
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             previous = db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
             if previous and not contacts and not allow_empty:
@@ -91,10 +92,47 @@ class Cache:
                                [(uid, i, did, label) for i, (did, label) in enumerate(phones)])
             db.execute("INSERT OR REPLACE INTO metadata VALUES (?, ?)",
                        ("last_success", datetime.now(timezone.utc).isoformat()))
+            db.execute("INSERT OR REPLACE INTO metadata VALUES (?, ?)", ("last_result", "success"))
+            db.execute("DELETE FROM metadata WHERE key = 'last_error'")
         return len(contacts)
 
     def status(self):
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             count = db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
             row = db.execute("SELECT value FROM metadata WHERE key = 'last_success'").fetchone()
             return {"contacts": count, "last_success": row[0] if row else None}
+
+    def record_attempt(self):
+        with closing(self.connect()) as db, db:
+            db.executemany("INSERT OR REPLACE INTO metadata VALUES (?, ?)", [
+                ("last_attempt", datetime.now(timezone.utc).isoformat()),
+                ("last_result", "running"),
+            ])
+
+    def record_failure(self, category):
+        # Store only a controlled error category, never exception text.
+        if category not in ("upstream", "invalid_snapshot", "storage", "unexpected"):
+            raise ValueError("Unknown synchronization error category")
+        with closing(self.connect()) as db, db:
+            db.executemany("INSERT OR REPLACE INTO metadata VALUES (?, ?)", [
+                ("last_result", "failure"),
+                ("last_error", category),
+                ("last_failure", datetime.now(timezone.utc).isoformat()),
+            ])
+
+    def sync_status(self):
+        with closing(self.connect()) as db, db:
+            # One statement provides a coherent count and metadata snapshot.
+            rows = db.execute("""
+                SELECT key, value FROM metadata
+                UNION ALL SELECT 'contacts', CAST(COUNT(*) AS TEXT) FROM contacts
+            """).fetchall()
+        result = dict(rows)
+        return {
+            "contacts": int(result["contacts"]),
+            "last_success": result.get("last_success"),
+            "last_attempt": result.get("last_attempt"),
+            "last_failure": result.get("last_failure"),
+            "last_result": result.get("last_result", "never"),
+            "last_error": result.get("last_error"),
+        }

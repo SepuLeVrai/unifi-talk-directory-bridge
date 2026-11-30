@@ -2,7 +2,7 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** initial synchronization and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. The administration UI and production Docker deployment are pending.
+**Development status:** synchronization worker and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. The administration UI and production Docker deployment are pending.
 
 ## Intended architecture
 
@@ -24,7 +24,7 @@ python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 ```
 
-A one-shot synchronization command is available for controlled development testing. Create a private configuration directory outside this repository, restrict its permissions, and provide these environment variables locally:
+A periodic synchronization worker and a one-shot command are available for development testing. Create a private configuration directory outside this repository, restrict its permissions, and provide these environment variables locally:
 
 | Variable | Meaning |
 | --- | --- |
@@ -40,6 +40,10 @@ python -m bridge
 
 This command is not yet a complete directory service. Do not expose the SQLite file or credentials to clients. Keep runtime files and configuration outside version control.
 
+## Automatic synchronization
+
+Run `python -m bridge.sync` for the periodic worker (default 300 seconds), or `python -m bridge.sync --status` to inspect persisted readiness and staleness. See [synchronization settings](docs/synchronization.md) for bounded retry, empty-snapshot protection and shutdown behavior.
+
 ## Shared directory query layer
 
 The protocol-independent `bridge.directory.Directory(cache, region=None)` reads a consistent cached snapshot and supports accent-insensitive name/organization/title search, number prefix lookup, stable ordering and pagination. The optional region is an ISO 3166-1 alpha-2 code (for example `US`); without a region, ambiguous national numbers are not converted. International numbers are normalized using [python-phonenumbers](https://pypi.org/project/phonenumbers/), while the original values and labels remain available. Unknown dial strings and extensions are preserved rather than silently rewritten. Normalization is not a guarantee that a number is assigned or callable. No default country is hard-coded.
@@ -54,7 +58,6 @@ See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides au
 
 ## Planned V1
 
-- Scheduled synchronization (configurable, default five minutes), bounded retry and stale-cache status.
 - Authenticated administration UI, manual synchronization and vCard export.
 - Docker Compose deployment, health checks, tests with synthetic fixtures and hardware qualification.
 
