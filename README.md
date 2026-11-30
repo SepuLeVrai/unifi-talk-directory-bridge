@@ -2,7 +2,7 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** initial synchronization and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. The Gigaset adapter, administration UI and production Docker deployment are pending.
+**Development status:** initial synchronization and shared directory query foundation. An authenticated read-only LDAP adapter is available as a development preview; physical phones are not yet qualified. A Gigaset HTTP/XML development preview is also available. The administration UI and production Docker deployment are pending.
 
 ## Intended architecture
 
@@ -48,10 +48,13 @@ The protocol-independent `bridge.directory.Directory(cache, region=None)` reads 
 
 See [LDAP setup and Polycom configuration notes](docs/ldap.md). The adapter supports authenticated LDAPv3 search, multiple telephone numbers and optional implicit TLS. Hardware interoperability is not yet confirmed.
 
+## Gigaset development preview
+
+See [Gigaset setup and protocol notes](docs/gigaset.md). The adapter provides authenticated HTTP/XML directory search and exact reverse lookup using the shared cache. Hardware interoperability is not yet confirmed.
+
 ## Planned V1
 
 - Scheduled synchronization (configurable, default five minutes), bounded retry and stale-cache status.
-- Gigaset online directory adapter compatible with custom providers.
 - Authenticated administration UI, manual synchronization and vCard export.
 - Docker Compose deployment, health checks, tests with synthetic fixtures and hardware qualification.
 
