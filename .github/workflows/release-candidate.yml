@@ -8,7 +8,7 @@ permissions:
   contents: write
   actions: read
 concurrency:
-  group: release-v0.2.0-rc.3
+  group: release-v0.2.0-rc.4
   cancel-in-progress: false
 jobs:
   publish:
@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          tag=v0.2.0-rc.3
+          tag=v0.2.0-rc.4
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$SHA" || exit 0
           runs="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&per_page=100")"
@@ -34,6 +34,29 @@ jobs:
             fi
           done
           gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$SHA" --jq .content | base64 -d > notes.md
-          grep -q '^## v0.2.0-rc.3$' notes.md
-          awk '/^## v0.2.0-rc.3$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
-          gh release create "$tag" --target "$SHA" --prerelease --title "v0.2.0-rc.3" --notes-file release-notes.md
+          grep -q '^## v0.2.0-rc.4$' notes.md
+          awk '/^## v0.2.0-rc.4$/{show=1; next} /^## /{if(show) exit} show' notes.md > release-notes.md
+          # Generate release documents from the exact qualified source, not a moving branch.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pandoc weasyprint poppler-utils fonts-dejavu-core
+          md=UniFi-Talk-Directory-Bridge-Whitepaper.fr.md
+          pdf=UniFi-Talk-Directory-Bridge-Whitepaper.fr.pdf
+          gh api "repos/$GH_REPO/contents/docs/WHITEPAPER.fr.md?ref=$SHA" --jq .content | base64 -d > "$md"
+          gh api "repos/$GH_REPO/contents/docs/whitepaper-print.css?ref=$SHA" --jq .content | base64 -d > whitepaper-print.css
+          pandoc "$md" --from=gfm --to=html5 --standalone --metadata lang=fr \
+            --metadata pagetitle="UniFi Talk Directory Bridge - Livre blanc" \
+            --css=whitepaper-print.css --no-highlight -o whitepaper.html
+          weasyprint whitepaper.html "$pdf"
+          pdfinfo "$pdf"
+          pdftotext "$pdf" whitepaper.txt
+          grep -q 'Livre blanc de configuration' whitepaper.txt
+          grep -q 'Documents de référence' whitepaper.txt
+          test "$(pdfinfo "$pdf" | awk '/^Pages:/{print $2}')" -ge 5
+          # Ensure the complete PDF can be rendered before release.
+          mkdir -p preview
+          pdftoppm -r 72 -png "$pdf" preview/page
+          test -s preview/page-01.png || test -s preview/page-1.png
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$SHA" || exit 0
+          gh release create "$tag" "$md#Livre blanc de configuration (Markdown)" \
+            "$pdf#Livre blanc de configuration (PDF)" --target "$SHA" --prerelease \
+            --title "v0.2.0-rc.4 - Configuration white paper" --notes-file release-notes.md

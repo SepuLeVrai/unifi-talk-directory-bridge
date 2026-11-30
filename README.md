@@ -2,7 +2,11 @@
 
 A self-hosted, read-only contact directory bridge for legacy SIP phones.
 
-**Development status:** release candidate (v0.2.0-rc.3). The four-service Synology Container Manager migration, manual Talk synchronization, administration password change, secret reveal and Gigaset C530 IP caller-name display have been confirmed by the deployment operator. Polycom VVX 500 and SoundPoint IP450 have successfully downloaded their directories, including after a phone restart. Local directory search, incoming caller-name display and unattended periodic polling on both Polycom models remain open. See the [qualification matrix](docs/qualification.md).
+**Development status:** release candidate (v0.2.0-rc.4, documentation release). The four-service Synology Container Manager migration, manual Talk synchronization, administration password change, secret reveal and Gigaset C530 IP caller-name display have been confirmed by the deployment operator. Polycom VVX 500 and SoundPoint IP450 have successfully downloaded their directories, including after a phone restart. Local directory search, incoming caller-name display and unattended periodic polling on both Polycom models remain open. See the [qualification matrix](docs/qualification.md).
+
+## Configuration white paper
+
+The [French configuration and operations white paper](docs/WHITEPAPER.fr.md) is a complete deployment guide for new installations and migrations, including Synology Container Manager, WebUI secrets, Polycom and Gigaset, optional LDAP, troubleshooting and acceptance tests. The RC4 release includes the source Markdown and a PDF edition.
 
 ## Intended architecture
 

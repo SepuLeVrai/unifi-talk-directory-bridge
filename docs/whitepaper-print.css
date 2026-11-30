@@ -1,0 +1,16 @@
+@page { size: A4; margin: 20mm 17mm 19mm; @bottom-left { content: "UniFi Talk Directory Bridge | v0.2.0-rc.4"; font-size: 8pt; color: #64748b; } @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #64748b; } }
+html { font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #172436; }
+body { margin: 0; padding: 0; max-width: none; line-height: 1.45; }
+h1 { font-size: 29pt; line-height: 1.14; color: #12355b; margin: 0 0 16pt; border-bottom: 3pt solid #256b90; padding-bottom: 13pt; }
+h2 { font-size: 17pt; color: #12355b; margin: 22pt 0 8pt; break-after: avoid; }
+h3 { font-size: 12pt; color: #256b90; margin: 14pt 0 5pt; break-after: avoid; }
+p { margin: 0 0 8pt; orphans: 3; widows: 3; }
+a { color: #155e85; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 8pt 0 12pt; }
+thead { display: table-header-group; }
+th { background: #e6eef5; color: #12355b; text-align: left; }
+th, td { padding: 5pt 6pt; border: 0.6pt solid #c8d3df; vertical-align: top; overflow-wrap: anywhere; }
+tr { break-inside: avoid; }
+pre { background: #f0f4f8; padding: 8pt; border-left: 2pt solid #256b90; font-size: 8pt; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: auto; margin: 6pt 0 10pt; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+li { margin-bottom: 3pt; }

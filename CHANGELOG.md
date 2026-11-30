@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased documentation
+## v0.2.0-rc.4
+
+- Documentation-only release: French configuration and operations white paper, with Markdown source and a printable PDF edition attached to the GitHub release. Covers first deployment, Synology migration, credential management, all supported adapters, troubleshooting and rollback.
+- No runtime changes from RC3. The four-service deployment, WebUI and Gigaset have been confirmed. Polycom local search, caller-name display and unattended polling remain pending.
+
 
 - Record RC3 Synology four-container migration, restored hostname mapping, successful WebUI manual sync, administration password change and secret reveal, and Gigaset C530 IP handset caller-name display.
 - Document preservation of private Compose extra_hosts and other local overrides on migration/upgrades.
